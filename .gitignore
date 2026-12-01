@@ -1,0 +1,9 @@
+# Never commit these: the settings with the AI keys, built programs, the
+# photo cache, logs, the database backup (readers' data).
+.env
+.env.*
+!.env.example
+*.exe
+data/
+*.log
+backup/
