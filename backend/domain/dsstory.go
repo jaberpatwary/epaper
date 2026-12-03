@@ -3,6 +3,7 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -108,7 +109,34 @@ const (
 // sections are one desk's; the news desk's own sections (news/bangladesh,
 // news/crime-justice …) hold national, Dhaka and district stories alike, told
 // apart by the byline's place and the story's words: such a guess is not sure.
+// A story dated from a district that names the country's leaders or national
+// bodies (the prime minister at a parade in Jashore) is likely the national
+// desk's: not sure either, the AI editor decides.
 func DeskOf(path, byline, title, lede string) (desk string, sure bool) {
+	if d, ok := deskOfPath(path); ok {
+		return d, true
+	}
+	if place := bylinePlace(byline); place != "" && !dhakaPlace(place) {
+		if wire(byline) && !bangladeshPlace(place) {
+			return DeskWorld, false
+		}
+		if nationalStory(title + " " + lede) {
+			return DeskNational, false
+		}
+		return DeskDistrict, true
+	}
+	if cityStory(title + " " + lede) {
+		return DeskCity, false
+	}
+	if titlePlace(title) {
+		return DeskDistrict, false
+	}
+	return DeskNational, false
+}
+
+// deskOfPath is the desk of a section of the site that is all one desk's;
+// false for the news desk's own sections.
+func deskOfPath(path string) (string, bool) {
 	p := strings.Trim(strings.ToLower(path), "/")
 	top, sub, _ := strings.Cut(p, "/")
 	switch {
@@ -118,7 +146,7 @@ func DeskOf(path, byline, title, lede string) (desk string, sure bool) {
 		return DeskOpinion, true
 	case top == "sports":
 		return DeskSports, true
-	case top == "business":
+	case top == "business", strings.Contains(top, "business-awards"): // (the Bangladesh Business Awards' own pages)
 		return DeskBusiness, true
 	case top == "culture" && strings.HasPrefix(sub, "books"), top == "books", top == "literature":
 		return DeskBooks, true
@@ -149,19 +177,32 @@ func DeskOf(path, byline, title, lede string) (desk string, sure bool) {
 	case p == "news/world", top == "world", p == "news/asia", p == "news/south-asia":
 		return DeskWorld, true
 	}
-	if place := bylinePlace(byline); place != "" && !dhakaPlace(place) {
-		if wire(byline) && !bangladeshPlace(place) {
-			return DeskWorld, false
+	return "", false
+}
+
+// nationalStory: a headline or summary naming the country's leaders or its
+// national bodies (the prime minister, ministers, the forces, the courts,
+// the Election Commission), or the whole country ("nationwide", "deployed
+// in 10 districts").
+func nationalStory(s string) bool {
+	l := " " + strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
 		}
-		return DeskDistrict, true
+		return ' '
+	}, s) + " "
+	for _, w := range nationalWords {
+		if strings.Contains(l, w) {
+			return true
+		}
 	}
-	if cityStory(title + " " + lede) {
-		return DeskCity, false
-	}
-	if titlePlace(title) {
-		return DeskDistrict, false
-	}
-	return DeskNational, false
+	return false
+}
+
+var nationalWords = []string{
+	" pm ", " prime minister ", " president ", " chief adviser ", " minister ", " ministers ", " adviser ", " speaker ",
+	" army ", " air force ", " baf ", " navy ", " bgb ", " rab ", " election commission ", " ec ", " cec ",
+	" high court ", " supreme court ", " hc ", " parliament ", " jatiya sangsad ", " nationwide ", " across the country ", " districts ",
 }
 
 // titlePlace: a headline naming a district or town outside Dhaka

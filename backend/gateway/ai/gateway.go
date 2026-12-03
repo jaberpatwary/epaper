@@ -37,6 +37,10 @@ type GatewayRequest struct {
 	MaxTokens int    `json:"max_tokens"`
 	JSON      bool   `json:"json"`   // ask for a JSON object (ignored when Search is on: providers can't combine the two)
 	Search    bool   `json:"search"` // the model must be able to search the web
+	// Valid, when set (callers in this program), checks an answer: one it
+	// refuses (no JSON in it, say) counts as a failure, and the next model
+	// is asked.
+	Valid func(text string) error `json:"-"`
 }
 
 type gatewayRoute struct {
@@ -111,6 +115,11 @@ func (g *Gateway) Run(ctx context.Context, req GatewayRequest) (Result, []Result
 		text, tokens, err := g.call(ctx, rt, req)
 		if err == nil && strings.TrimSpace(text) == "" {
 			err = errors.New("empty response")
+		}
+		if err == nil && req.Valid != nil {
+			if verr := req.Valid(text); verr != nil {
+				err = fmt.Errorf("answer refused: %w", verr)
+			}
 		}
 		res := Result{Provider: rt.provider, Model: rt.model, Text: text, TokensUsed: tokens, Duration: time.Since(start), Err: err}
 		attempts = append(attempts, res)

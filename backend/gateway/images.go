@@ -33,15 +33,28 @@ type EPImages struct {
 	client *http.Client
 	mu     sync.Mutex
 	busy   map[string]*sync.WaitGroup
-	slots  chan struct{} // two photos made at a time: the server keeps answering pages meanwhile
+	failed map[string]time.Time // photos that could not be made (a format not read here: WebP, AVIF), when
+	slots  chan struct{}        // two photos made at a time: the server keeps answering pages meanwhile
 }
+
+// epImgRetry is how long a photo that could not be made is sent from the
+// site as it is, before it is tried again (each try fetches it whole).
+const epImgRetry = 6 * time.Hour
 
 func NewEPImages(dir string) *EPImages {
 	if dir == "" {
 		dir = "data/images"
 	}
 	return &EPImages{dir: filepath.Join(dir, "epaper"), client: &http.Client{Timeout: 40 * time.Second},
-		busy: map[string]*sync.WaitGroup{}, slots: make(chan struct{}, 2)}
+		busy: map[string]*sync.WaitGroup{}, failed: map[string]time.Time{}, slots: make(chan struct{}, 2)}
+}
+
+// gaveUp: the photo could not be made a little while ago.
+func (e *EPImages) gaveUp(u string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	at, ok := e.failed[u]
+	return ok && time.Since(at) < epImgRetry
 }
 
 func (e *EPImages) path(u string, w int) string {
@@ -65,8 +78,18 @@ func (e *EPImages) Serve(c *gin.Context) {
 	}
 	p := e.path(u, w)
 	if _, err := os.Stat(p); err != nil {
+		// (One that could not be made goes from the site at once: it is not
+		// fetched whole again for every page that shows it.)
+		if e.gaveUp(u) {
+			c.Header("Cache-Control", "public, max-age=3600")
+			c.Redirect(http.StatusFound, u)
+			return
+		}
 		if err := e.make(u); err != nil {
 			log.Printf("[epaper] photo %s: %v", u, err)
+			e.mu.Lock()
+			e.failed[u] = time.Now()
+			e.mu.Unlock()
 			c.Header("Cache-Control", "public, max-age=3600")
 			c.Redirect(http.StatusFound, u)
 			return
@@ -187,11 +210,15 @@ func (e *EPImages) Warm(urls []string) {
 			if !domain.EPImgHost(u) {
 				continue
 			}
-			if _, err := os.Stat(e.path(u, epImgWidths[0])); err == nil {
+			if _, err := os.Stat(e.path(u, epImgWidths[0])); err == nil || e.gaveUp(u) {
 				continue
 			}
 			if err := e.make(u); err == nil {
 				made++
+			} else {
+				e.mu.Lock()
+				e.failed[u] = time.Now()
+				e.mu.Unlock()
 			}
 			time.Sleep(300 * time.Millisecond)
 		}

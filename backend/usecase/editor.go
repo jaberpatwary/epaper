@@ -36,7 +36,13 @@ func (e *DSEditor) ask(ctx context.Context, system, user string, maxTokens int, 
 	if e == nil || e.ai == nil {
 		return "", errors.New("no AI editor")
 	}
-	res, _ := e.ai.Run(ctx, ai.GatewayRequest{Task: "review", System: system, User: user, MaxTokens: maxTokens, JSON: true})
+	// (An answer with no JSON object in it, a model's cut-off thinking say,
+	// is refused: the next model is asked.)
+	valid := func(text string) error {
+		var probe any
+		return aiJSON(text, &probe)
+	}
+	res, _ := e.ai.Run(ctx, ai.GatewayRequest{Task: "review", System: system, User: user, MaxTokens: maxTokens, JSON: true, Valid: valid})
 	if res.Err != nil {
 		return "", res.Err
 	}
@@ -69,10 +75,10 @@ func clip(s string, n int) string {
 }
 
 const dsDeskPrompt = `You are the night news editor of The Daily Star, Bangladesh's leading English daily. For each story below, decide which desk's page prints it in tomorrow's paper:
-- national: news of Bangladesh as a whole: government, politics and parties, elections, the courts, the economy, education, health policy, national institutions; also when it happened in Dhaka.
+- national: news of Bangladesh as a whole: government, politics and parties, elections, the courts, the economy, education, health policy, national institutions; also when it happened in Dhaka. The prime minister's, the president's, ministers' and national party leaders' events and speeches are national wherever in the country they took place, and so are the armed forces, BGB and RAB deployments and nationwide figures. Bangladesh abroad is national too: its diplomacy and relations with other countries (India, Myanmar, the US …), the Rohingya, and Bangladeshis working or living abroad (migrant workers, their deaths or trials abroad).
 - city: life in Dhaka city itself: its neighbourhoods, the city corporations (DNCC, DSCC), traffic, utilities, fires, crimes and accidents in Dhaka, its people and markets.
-- district: news from Bangladesh outside Dhaka city: other districts, upazilas and villages, Chattogram, Rajshahi, Sylhet, Khulna and the rest.
-- world: news of other countries.
+- district: local news from Bangladesh outside Dhaka city: what happened in a district, upazila or village (its crimes, accidents, local politics and officials, local people), Chattogram, Rajshahi, Sylhet, Khulna and the rest.
+- world: news of other countries that is not about Bangladesh or Bangladeshis.
 Answer with JSON only, in this form: {"desks": {"1": "city", "2": "district"}}, giving every story's number one of: national, city, district, world.`
 
 // fixDesks puts the day's stories whose desk the rules only guessed on

@@ -10,7 +10,7 @@ import (
 
 // dsEditionLayout is the version of these rules: an edition made by older
 // ones is laid out again.
-const DSEditionLayout = 9
+const DSEditionLayout = 10
 
 // dsEditionsTable keeps the Daily Star editions, apart from the editions of
 // the copy's own (or the hosted site's) e-paper.
@@ -98,24 +98,32 @@ func newDSPlans(day time.Time) dsPlans {
 
 // edition is the pages of the edition named ed, in their order: the day's,
 // else of the latest day that had it; then, for more pages, the other days'
-// inside pages (all but the edition's first).
+// inside pages (all but the edition's first, and its back page: the
+// Business supplement has one BIZBACK).
 func (p dsPlans) edition(ed string) []planRef {
 	var out []planRef
+	first := true
 	for _, d := range append([]PrintDay{p.day}, p.days...) {
 		for ei, e := range d.Eds {
 			if e.Name != ed {
 				continue
 			}
 			for i, pg := range e.Pages {
-				if pg.capacity() == 0 || (len(out) > 0 && i == 0) {
+				if pg.capacity() == 0 || (!first && (i == 0 || (i == len(e.Pages)-1 && dsBackPage(pg.Title)))) {
 					continue
 				}
 				out = append(out, planRef{layoutKey(d, ei, pg.No), dsClean(pg)})
+			}
+			if len(out) > 0 {
+				first = false
 			}
 		}
 	}
 	return out
 }
+
+// dsBackPage: a page title that is a supplement's back page (BIZBACK).
+func dsBackPage(title string) bool { return strings.HasSuffix(title, "BACK") }
 
 // titled are the pages titled t, in edition ed ("" any): the day's first,
 // in its order, then the other days'.
@@ -804,8 +812,19 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		if len(c) > 0 {
 			c[len(c)-1].Fillers = b.fillers([]string{sp.desk}, max(0, len(c)*r-o)*3/2+gaps[sp.group])
 		}
-		out = append(out, pages...)
+		// The supplement's back page ends it: its inside pages, then the
+		// continuation pages, then BIZBACK.
+		var inner, backPage []EditionPage
+		for _, p := range pages {
+			if len(backPage) == 0 && dsBackPage(p.Name) {
+				backPage = append(backPage, p)
+			} else {
+				inner = append(inner, p)
+			}
+		}
+		out = append(out, inner...)
 		out = append(out, c...)
+		out = append(out, backPage...)
 	}
 	for i := range out {
 		out[i].No = i + 1

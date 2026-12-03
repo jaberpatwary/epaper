@@ -60,7 +60,7 @@ func main() {
 	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}); err != nil {
 		log.Fatalf("[epaper] trusted proxies: %v", err)
 	}
-	r.Use(securityHeaders)
+	r.Use(securityHeaders, gzipText)
 	r.GET("/health", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	r.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/epaper") })
 	r.StaticFile("/favicon.ico", handler.StaticDir+"/favicon.ico")

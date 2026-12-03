@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"epaper/backend/domain"
@@ -28,6 +31,7 @@ type Viewer struct {
 	reads    repository.ReadRepository
 	plans    repository.PlanRepository
 	mirror   *Mirror // nil: not a copy of the hosted site
+	drawn    drawCache
 }
 
 // ViewerSources are the data the viewer shows: stories and notes are the
@@ -92,20 +96,81 @@ func (v *Viewer) Stories(ids []string, date string) map[string]domain.Article {
 }
 
 // Draw draws an edition's pages with their stories (every story of every
-// page, its fillers too): the Daily Star edition's by its own plans.
+// page, its fillers too): the Daily Star edition's by its own plans. An
+// edition drawn is kept a few minutes (its 300-odd stories are not read
+// again for every reader who opens it); what it gives is only read.
 func (v *Viewer) Draw(date string, pages []domain.EditionPage) ([]domain.DrawnPage, []domain.PageGroup, int, []string) {
+	key := drawKey(date, pages)
+	if d, ok := v.drawn.get(key); ok {
+		return d.pages, d.groups, d.main, d.ids
+	}
 	var ids []string
 	for _, p := range pages {
 		ids = append(ids, p.Stories...)
 		ids = append(ids, p.Fillers...)
 	}
 	byID := v.Stories(ids, date)
+	d := drawnEdition{ids: ids}
 	if v.ds {
-		drawn, groups, main := domain.DrawPagesWith(date, pages, byID, domain.DSPlanByKey, true)
-		return drawn, groups, main, ids
+		d.pages, d.groups, d.main = domain.DrawPagesWith(date, pages, byID, domain.DSPlanByKey, true)
+	} else {
+		d.pages, d.groups, d.main = domain.DrawPages(date, pages, byID)
 	}
-	drawn, groups, main := domain.DrawPages(date, pages, byID)
-	return drawn, groups, main, ids
+	v.drawn.put(key, d)
+	return d.pages, d.groups, d.main, d.ids
+}
+
+// drawKey names an edition as laid out: its day and its pages.
+func drawKey(date string, pages []domain.EditionPage) string {
+	raw, _ := json.Marshal(pages)
+	h := fnv.New64a()
+	h.Write(raw)
+	return date + ":" + strconv.FormatUint(h.Sum64(), 36)
+}
+
+// drawnEdition is an edition's pages as drawn.
+type drawnEdition struct {
+	pages  []domain.DrawnPage
+	groups []domain.PageGroup
+	main   int
+	ids    []string
+}
+
+// drawCache keeps the editions drawn last, each for drawFor.
+type drawCache struct {
+	mu   sync.Mutex
+	list []drawnEntry
+}
+
+type drawnEntry struct {
+	key string
+	at  time.Time
+	d   drawnEdition
+}
+
+const drawFor = 5 * time.Minute
+
+func (c *drawCache) get(key string) (drawnEdition, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.list {
+		if e.key == key && time.Since(e.at) < drawFor {
+			return e.d, true
+		}
+	}
+	return drawnEdition{}, false
+}
+
+func (c *drawCache) put(key string, d drawnEdition) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	keep := []drawnEntry{{key, time.Now(), d}}
+	for _, e := range c.list {
+		if e.key != key && time.Since(e.at) < drawFor && len(keep) < 4 {
+			keep = append(keep, e)
+		}
+	}
+	c.list = keep
 }
 
 // CountRead counts one opening of a story of a day's e-paper.

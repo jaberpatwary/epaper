@@ -253,13 +253,22 @@
     return segs;
   }
   // A paragraph that does not fit is cut at the last word that does; the
-  // rest starts the next column.
+  // rest starts the next column. Where the column ends is read off the
+  // paragraph as it stands, then checked (the words up to there fit, one
+  // more does not); should that not hold, it is found by halves. (Each
+  // check sets the column again: reading it off first saves most of them.)
   function splitP(p, col, h) {
-    var words = p.textContent.split(' '), lo = 0, hi = words.length;
-    while (lo < hi) {
-      var mid = Math.ceil((lo + hi) / 2);
-      p.textContent = words.slice(0, mid).join(' ');
-      if (col.scrollHeight <= h + 0.5) lo = mid; else hi = mid - 1;
+    var words = p.textContent.split(' '), lim = h + 0.5;
+    var fit = function (m) { p.textContent = words.slice(0, m).join(' '); return col.scrollHeight <= lim; };
+    var lo = -1, e = wordsIn(p, col, h, words);
+    if (e >= 0 && e < words.length && (e === 0 ? !fit(1) : fit(e) && !fit(e + 1))) lo = e;
+    if (lo < 0) {
+      lo = 0;
+      var hi = words.length;
+      while (lo < hi) {
+        var mid = Math.ceil((lo + hi) / 2);
+        if (fit(mid)) lo = mid; else hi = mid - 1;
+      }
     }
     if (lo === 0) { p.textContent = words.join(' '); return null; }
     p.textContent = words.slice(0, lo).join(' ');
@@ -270,6 +279,79 @@
     for (var k in p.dataset) rest.dataset[k] = p.dataset[k]; // whose text it is
     return rest;
   }
+  // How many of a paragraph's first words stand within its column's height
+  // (h), read off the paragraph as it is set now; -1 when it cannot tell.
+  // (A word cut by a hyphen ends on the next line: it does not stand within.)
+  function wordsIn(p, col, h, words) {
+    var t = p.firstChild;
+    if (!t || t.nodeType !== 3 || p.childNodes.length !== 1 || t.data !== words.join(' ')) return -1;
+    var cr = col.getBoundingClientRect();
+    if (!(cr.height > 0) || !(h > 0)) return -1;
+    var foot = cr.top + (h + 0.5) * (cr.height / h); // (the page may be shown scaled)
+    var ends = [], at = 0;
+    for (var i = 0; i < words.length; i++) {
+      if (!words[i]) return -1;
+      at += words[i].length;
+      ends.push(at);
+      at += 1;
+    }
+    var r = document.createRange();
+    var within = function (m) { // the m-th word ends within the column
+      r.setStart(t, ends[m - 1] - words[m - 1].length);
+      r.setEnd(t, ends[m - 1]);
+      var rs = r.getClientRects(), b = -Infinity;
+      for (var j = 0; j < rs.length; j++) b = Math.max(b, rs[j].bottom);
+      return rs.length > 0 && b <= foot;
+    };
+    var lo = 0, hi = words.length;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (within(mid)) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+  // The first of list's nodes from i on that a column has no room for, as
+  // putting them in one by one would find it (the column then holds those
+  // before it, and it); list.length when it holds them all. They go in
+  // about a column's worth at a time, and where the column runs over is
+  // read off where they stand, then checked: the nodes up to the one before
+  // fit, with it they do not. (Each check sets the column again.)
+  function overflowAt(col, list, i, g) {
+    var lim = g.h + 0.5, k = i;
+    var cap = Math.max(200, g.w / (LH * 0.42) * (g.h / LH) * 1.2); // about the characters a column holds, and some
+    for (;;) {
+      var first = k, chars = 0, frag = document.createDocumentFragment();
+      while (k < list.length && (k === first || chars < cap)) {
+        var n = list[k++];
+        chars += n.tagName === 'FIGURE' ? cap / 4 : n.textContent.length + 40;
+        frag.appendChild(n);
+      }
+      col.appendChild(frag);
+      if (col.scrollHeight > lim) break;
+      if (k >= list.length) return list.length;
+    }
+    // It runs over at one of list[first..k-1]: the first set past its foot.
+    var c = k - 1;
+    for (var j = first; j < k; j++) {
+      if (list[j].offsetTop + list[j].offsetHeight > lim) { c = j; break; }
+    }
+    for (var m = k - 1; m > c; m--) col.removeChild(list[m]);
+    var over = null; // (null: not measured yet)
+    for (;;) {
+      if (over === null) over = col.scrollHeight > lim;
+      if (!over) {
+        if (c + 1 >= list.length) return list.length;
+        col.appendChild(list[++c]);
+        over = null;
+        continue;
+      }
+      if (c === i) return c;
+      col.removeChild(list[c]);
+      if (col.scrollHeight <= lim) { col.appendChild(list[c]); return c; }
+      c--;
+      over = true; // (list[i..c] runs over: just measured)
+    }
+  }
   function pour(box, list, segs) {
     var i = 0, last = null;
     for (var s = 0; s < segs.length && i < list.length; s++) {
@@ -278,28 +360,25 @@
       col.style.cssText = 'left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px';
       box.appendChild(col);
       last = col;
-      while (i < list.length) {
-        var n = list[i];
-        col.appendChild(n);
-        if (col.scrollHeight <= g.h + 0.5) { i++; continue; }
-        if (n.tagName === 'P' && !n.classList.contains('np-sub')) {
-          var rest = splitP(n, col, g.h);
-          if (rest) list[i] = rest; else col.removeChild(n);
-        } else if (col.children.length > 1 || ((n.classList.contains('np-stackhead') || n.tagName === 'FIGURE') && g.y + g.h < box.offsetHeight - LH * 2)) {
-          // It starts the next stretch: so does a headline or photo too big
-          // for a stretch that ends on a picture, not to run over it.
-          col.removeChild(n);
-        } else {
-          i++; // a brief longer than a whole column keeps what fits
-        }
-        // A headline is not left at the foot of a stretch: it goes on with
-        // its story's first lines.
-        var foot = col.lastElementChild;
-        if (foot && col.children.length > 1 && i > 0 && list[i - 1] === foot && (foot.classList.contains('np-stackhead') || foot.classList.contains('np-sub'))) {
-          col.removeChild(foot);
-          i--;
-        }
-        break;
+      i = overflowAt(col, list, i, g);
+      if (i >= list.length) break;
+      var n = list[i];
+      if (n.tagName === 'P' && !n.classList.contains('np-sub')) {
+        var rest = splitP(n, col, g.h);
+        if (rest) list[i] = rest; else col.removeChild(n);
+      } else if (col.children.length > 1 || ((n.classList.contains('np-stackhead') || n.tagName === 'FIGURE') && g.y + g.h < box.offsetHeight - LH * 2)) {
+        // It starts the next stretch: so does a headline or photo too big
+        // for a stretch that ends on a picture, not to run over it.
+        col.removeChild(n);
+      } else {
+        i++; // a brief longer than a whole column keeps what fits
+      }
+      // A headline is not left at the foot of a stretch: it goes on with
+      // its story's first lines.
+      var foot = col.lastElementChild;
+      if (foot && col.children.length > 1 && i > 0 && list[i - 1] === foot && (foot.classList.contains('np-stackhead') || foot.classList.contains('np-sub'))) {
+        col.removeChild(foot);
+        i--;
       }
     }
     return { rest: list.slice(i), last: last };
@@ -382,6 +461,18 @@
       if (x2 - x1 > 4 && y2 - y1 > 4) insets.push({ x: x1 - me.x - 8, y: y1 - me.y - 6, w: x2 - x1 + 16, h: y2 - y1 + 12 });
     });
     obst = obst.concat(insets);
+    if (EP.ds && insets.length) {
+      // A photo of its own that a smaller box set over it hides (nearly all
+      // of it under the other) is not shown, its credit with it: no stray
+      // line of it. (It keeps its room: the text runs round it as before.)
+      $$(':scope > .np-pic', box).forEach(function (f, i) {
+        var p = pics[i], hid = 0;
+        insets.forEach(function (o) {
+          hid += Math.max(0, Math.min(p.x + p.w, o.x + o.w) - Math.max(p.x, o.x)) * Math.max(0, Math.min(p.y + p.h, o.y + o.h) - Math.max(p.y, o.y));
+        });
+        f.style.visibility = p.w * p.h > 0 && hid >= p.w * p.h * 0.85 ? 'hidden' : '';
+      });
+    }
     if (box.classList.contains('np-k-photo')) {
       // The photos take the whole box above their caption, so a box grown
       // over the paper's advertisements is not left with empty room.
@@ -638,6 +729,14 @@
     if (pics.length) {
       var pic = pics.reduce(function (a, b) { return a.offsetWidth * a.offsetHeight >= b.offsetWidth * b.offsetHeight ? a : b; });
       var lo = pic.offsetHeight, hi = Math.min(H * 0.75, pic.offsetWidth + 10);
+      // A photo set below the box's top does not grow down over its
+      // headline set under it (where a smaller box set over this one's top
+      // puts the headline: it does not move with the photo).
+      var hd = box.querySelector(':scope > .np-head');
+      if (hd && pic.offsetTop >= 4 && hd.offsetTop > pic.offsetTop &&
+          hd.offsetLeft < pic.offsetLeft + pic.offsetWidth && pic.offsetLeft < hd.offsetLeft + hd.offsetWidth) {
+        hi = Math.min(hi, hd.offsetTop - 6 - pic.offsetTop);
+      }
       if (hi > lo + 4) {
         pic.style.height = hi + 'px';
         relay(box);
@@ -759,6 +858,7 @@
         rules(p);
       }];
       $$('.np-box:not(.np-k-jump):not(.np-k-flow)', p).forEach(function (b) { list.push(function () { safeLay(b); }); });
+      list.push(function () { thumbOne(p); }); // its picture in the page list, set
       if (p.querySelector('.np-k-flow')) p.classList.add('np-waiting');
       return list;
     });
@@ -978,14 +1078,17 @@
   }
   function thumbs() {
     var t = Date.now();
-    pages.forEach(function (p) {
-      var b = side.querySelector('.ep-thumb[data-page="' + p.dataset.page + '"]');
-      var box = b && b.querySelector('.ep-thumb-box');
-      if (!box) return;
-      box.textContent = '';
-      box.appendChild(thumbOf(p));
-    });
+    pages.forEach(thumbOne);
     EP.thumbMs = Date.now() - t;
+  }
+  // One page's picture in the page list, from the page as it is now (while
+  // the pages are set, each as soon as its own boxes are).
+  function thumbOne(p) {
+    var b = side.querySelector('.ep-thumb[data-page="' + p.dataset.page + '"]');
+    var box = b && b.querySelector('.ep-thumb-box');
+    if (!box) return;
+    box.textContent = '';
+    box.appendChild(thumbOf(p));
   }
   // A group opens and closes by a click anywhere on its head (its name or
   // its + / −), as on the Star's e-paper; the + / − button takes the keys.

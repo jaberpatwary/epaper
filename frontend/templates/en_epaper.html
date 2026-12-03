@@ -182,7 +182,7 @@
   <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
        laidKey): raised only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=51" data-layout="49"></script>
+  <script src="/epaper/static/epaper.js?v=55" data-layout="51"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>

@@ -32,15 +32,28 @@ A computer that was off at midnight makes the edition as soon as it is on.
 
 ## How an edition is laid out
 
+- **Each story once.** The site puts some stories up twice: one story under
+  two addresses (the same number at the end of both), and at night the print
+  edition's version of a story it ran in the day (its own headline, much the
+  same text). The edition prints each story once: the version put up last
+  (the print one), which takes the day's version's place on the home page
+  (and the AI editor's choice). A story the edition before printed is not
+  printed again. (`backend/domain/dstwins.go`: half the shorter one's text in
+  the other, or three tenths of it under much the same headline.)
 - **Desks.** Each story goes to the desk whose pages print it (national,
   city, district, world, editorial, opinion, arts, sport, business, health,
   slow reads, law, books, Star features, youth, lifestyle, weekend, photo,
   tech). Every desk has its page every day; a desk with nothing new prints
-  its latest stories, dated.
+  its latest stories, dated. A story from a district that names the
+  country's leaders or national bodies (the prime minister at a parade in
+  Jashore, BGB sent to ten districts) is national news by the rules' guess,
+  and the AI editor decides; the Bangladesh Business Awards' pages are
+  Business.
 - **Pages.** Front, its continuation page, the news pages, city, district,
   international, editorial, opinion, art & entertainment, the weekly desks,
   the continuation pages, sport, back; then Business, Rising Star and
-  Lifestyle, each with its continuation pages.
+  Lifestyle, each with its continuation pages. Business ends on its BIZBACK:
+  its inside pages, its continuation pages, then the back page.
 - **Whole stories.** What a box cannot hold goes on in the continuation
   pages ("SEE PAGE 23 COL 4" → "FROM PAGE 5"). Nothing is cut.
 - **No gaps.** A box with room takes another story under its own; the last
@@ -55,7 +68,9 @@ Cloudflare, whichever answers) does three things
 an editor does:
 
 1. **Desks.** A story whose desk the rules only guessed (city, district,
-   national or world, from its words) is put on its desk.
+   national or world, from its words) is put on its desk. (National: the
+   leaders' events anywhere in the country, Bangladesh's diplomacy and
+   Bangladeshis abroad; world: other countries' own news.)
 2. **Front and back pages.** From the day's 36 most counted stories it
    chooses the front page, the lead first, and the back page.
 3. **A last read.** It reads the laid-out pages and notes what an editor
@@ -63,8 +78,23 @@ an editor does:
    news. The notes do not change the edition.
 
 Its work is kept (`ds_editor_notes`), so laying the edition out again asks
-it nothing. With no answer from the AI the edition is laid out by the rules
-alone. It is a few calls a night. `DS_AI_EDITOR=false` turns it off.
+it nothing. An answer with no JSON in it is refused and the next model asked.
+With no answer from the AI the edition is laid out by the rules alone. It is
+a few calls a night. `DS_AI_EDITOR=false` turns it off.
+
+## Opening fast
+
+- The page is sent gzipped (some 2.3 MB of markup, about 0.7 MB so), and an
+  edition drawn is kept by the server for five minutes (its 300-odd stories
+  are not read again for every reader).
+- The browser sets the text of every page itself (`epaper.js`): the page in
+  view first (about a second), then the others (some eight seconds for 45
+  pages); the page list shows each page as soon as it is set. The pages as
+  set are kept in the browser, so the same edition opens again at once.
+  A column's text goes in at once and where it runs over is read off it, then
+  checked (the same words in the same places as setting it line by line).
+- A photo the server cannot make smaller (WebP, AVIF) is sent from the site
+  at once for six hours, not fetched whole again for every page.
 
 Its notes are at `http://localhost:8083/epaper/editor` (this computer only;
 also in the e-paper's menu).
@@ -75,7 +105,8 @@ Each layout rule change bumps `DSEditionLayout` (epaper/backend/domain/dsedition
 so the day's edition is laid out again by itself on the next start.
 
 `go test ./... -run 'DS|DeskOf|HomeOrder'` (in `epaper/`) checks the rules: every
-story of the day once, every desk with a page, continuation pages present.
+story of the day once, every desk with a page, continuation pages present,
+one story put up twice printed once (`TestDSTwins`), BIZBACK last.
 
 The e-paper itself can be checked in a browser: `window.EPerrors` stays
 empty when every story is set whole.

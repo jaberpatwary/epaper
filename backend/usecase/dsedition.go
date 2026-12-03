@@ -125,11 +125,27 @@ func (d *DSEditions) Build(ctx context.Context, day time.Time) (int, error) {
 		urls = append(urls, s.URL)
 	}
 	ranks := d.stories.Ranks(urls)
+	// A story the site put up twice (under two addresses; the print
+	// edition's version beside the day's) is printed once, and one the
+	// edition before printed (made from the stories of the day before) not
+	// again.
+	var before []domain.DSStory
+	for _, s := range older {
+		if !s.PublishedAt.Before(midnight.AddDate(0, 0, -2)) {
+			before = append(before, s)
+		}
+	}
+	all := len(stories)
+	var twins map[string]string
+	stories, twins, ranks = domain.DSTwins(stories, before, ranks)
+	if len(twins) > 0 {
+		log.Printf("[ds] edition %s: %d of %d stories left out, the same story twice or printed before", midnight.Format("2 Jan"), len(twins), all)
+	}
 	date := midnight.Format("2006-01-02")
 	var picks domain.DSPicks
 	if d.editor != nil {
 		nf, nb := domain.DSFrontBack(day)
-		picks = d.editor.prepare(ctx, date, stories, ranks, nf, nb)
+		picks = d.editor.prepare(ctx, date, stories, ranks, nf, nb).Through(twins)
 	}
 	pages := domain.LayoutDSEdition(stories, older, ranks, day, picks)
 	if len(pages) == 0 {

@@ -422,11 +422,60 @@ func TestDeskOf(t *testing.T) {
 		{"news/politics", "Staff Correspondent", "Month of victory: BNP, Jamaat, NCP line up rallies to resist sabotage", "", DeskNational},
 		{"news/news", "FM Mizanur Rahaman", "Chattogram traffic police put on night duty amid sabotage fears", "", DeskDistrict},
 		{"news/bangladesh", "Mahmudul Hasan", "Meta plans own setup in Bangladesh", "", DeskNational},
+		// (2 Dec 2026) The business awards' own pages are Business; the prime
+		// minister at a district's parade is national news, not a district's;
+		// a murder in Khulna is.
+		{"24th-bangladesh-business-awards/news", "Star Business Report", "Kohinoor Kamal honoured as Outstanding Woman in Business", "", DeskBusiness},
+		{"news/bangladesh", "Our Correspondent, Jashore", "PM asks new Air Force officers to put national interests above all", "", DeskNational},
+		{"news/news", "Staff Correspondent, Jashore", "124 BGB platoons deployed in 10 districts", "", DeskNational},
+		{"news/crime-justice", "Our Correspondent, Khulna", "Man hacked to death inside home in Khulna", "", DeskDistrict},
 	}
 	for _, c := range cases {
 		if got, _ := DeskOf(c.path, c.byline, c.title, c.lede); got != c.desk {
 			t.Errorf("%s / %q / %q: desk %q, want %q", c.path, c.byline, c.title, got, c.desk)
 		}
+	}
+	// A district's story naming the country's leaders is the national desk's
+	// by a guess: the AI editor decides.
+	if _, sure := DeskOf("news/bangladesh", "Our Correspondent, Jashore", "PM heads to Jashore for BAF parade", ""); sure {
+		t.Error("the prime minister at a district's parade is sure national news")
+	}
+	if _, sure := DeskOf("news/crime-justice", "Our Correspondent, Khulna", "Man hacked to death inside home in Khulna", ""); !sure {
+		t.Error("a murder in Khulna is not sure district news")
+	}
+}
+
+// A supplement's back page (BIZBACK) is its last page, after its inside
+// pages and its continuation pages, however many pages its stories take.
+func TestDSSupplementBackPageLast(t *testing.T) {
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, Dhaka)
+	yesterday := day.AddDate(0, 0, -1).Add(9 * time.Hour)
+	var stories []DSStory
+	for i := 0; i < 70; i++ {
+		desk := DeskBusiness
+		if i%3 == 0 {
+			desk = DeskNational
+		}
+		stories = append(stories, dsTestStory(i+1, desk, yesterday.Add(time.Duration(i)*time.Minute), 2500+(i*937)%5000, i%2 == 0))
+	}
+	pages := LayoutDSEdition(stories, nil, map[string]DSRank{}, day, DSPicks{})
+	var biz []EditionPage
+	for _, p := range pages {
+		if p.Group == "Business" {
+			biz = append(biz, p)
+		}
+	}
+	backs := 0
+	for i, p := range biz {
+		if dsBackPage(p.Name) {
+			backs++
+			if i != len(biz)-1 {
+				t.Errorf("Business page %d of %d is %s", i+1, len(biz), p.Name)
+			}
+		}
+	}
+	if len(biz) < 5 || backs != 1 {
+		t.Errorf("%d Business pages, %d back pages: want more than four, one back page", len(biz), backs)
 	}
 }
 
