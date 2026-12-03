@@ -59,6 +59,10 @@ A computer that was off at midnight makes the edition as soon as it is on.
 - **No gaps.** A box with room takes another story under its own; the last
   continuation page ends on older stories (dated) or slightly larger type.
 - **No ads.** The site's ads, "Read more" cards and banners are left out.
+- **Each story read on its own.** Where one box holds several stories (a
+  continuation page's run, a story set under another's, IN BRIEF), each
+  line is marked with its story (`data-sid`, epaper.js `markStories`): the
+  pointer lights that story's parts only, and a click opens that story.
 
 ## The AI night editor
 

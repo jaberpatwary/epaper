@@ -717,7 +717,7 @@
       img.loading = 'lazy';
       img.src = box.dataset.img;
       if (box.dataset.full) img.dataset.full = box.dataset.full;
-      img.onerror = function () { added.remove(); relay(box); };
+      img.onerror = function () { added.remove(); relay(box); if (!setting) markStories(); };
       var cap = document.createElement('figcaption');
       cap.textContent = box.hasAttribute('data-credit') ? box.dataset.credit : 'PHOTO: COLLECTED';
       added.appendChild(img);
@@ -1045,7 +1045,8 @@
     copy.removeAttribute('data-page');
     copy.style.transform = 'scale(' + Math.min(86 / d.w, 130 / d.h) + ')';
     $$('[data-story]', copy).forEach(function (s) { s.removeAttribute('data-story'); s.removeAttribute('tabindex'); });
-    $$('.sel', copy).forEach(function (s) { s.classList.remove('sel'); });
+    $$('[data-sid]', copy).forEach(function (s) { s.removeAttribute('data-sid'); });
+    $$('.sel, .np-sel, .np-hov', copy).forEach(function (s) { s.classList.remove('sel', 'np-sel', 'np-hov'); });
     $$('img', copy).forEach(function (i) {
       i.loading = 'lazy';
       var s = i.getAttribute('src') || '';
@@ -1218,9 +1219,8 @@
     state.story = id || null;
     stopListening();
     favShow();
-    $$('.sel', stage).forEach(function (s) { s.classList.remove('sel'); });
+    showSel(id);
     if (!id) { clipBody.innerHTML = ''; return; }
-    $$('[data-story="' + id + '"]', stage).forEach(function (s) { s.classList.add('sel'); });
     drawClip();
   }
   function storyBox(id) {
@@ -1337,11 +1337,13 @@
     // A teaser turns to its page.
     var t = e.target.closest('[data-goto-page]');
     if (t) { e.preventDefault(); go(+t.dataset.gotoPage); return; }
-    var s = e.target.closest('[data-story]');
+    // (The story of the line clicked: in a box of several stories, its own.)
+    var s = e.target.closest('[data-sid], [data-story]');
     if (!s) return;
-    read(s.dataset.story);
-    if (state.view === 2 && wide()) { select(s.dataset.story); remember(); bringUp($('[data-clip]')); }
-    else open(s.dataset.story);
+    var id = s.dataset.sid || s.dataset.story;
+    read(id);
+    if (state.view === 2 && wide()) { select(id); remember(); bringUp($('[data-clip]')); }
+    else open(id);
   });
   stage.addEventListener('keydown', function (e) {
     var s = e.target.closest('[data-story]');
@@ -1878,6 +1880,61 @@
   });
 
   window.addEventListener('resize', draw);
+
+  // Each story's own part of the pages: every line, headline and photo of
+  // a box's columns marked with the story it is of (data-sid). A box that
+  // holds more than one story (a continuation page's run, a story set under
+  // another's, the IN BRIEF column) is lit, picked and read story by story,
+  // not as a whole (np-multi).
+  function markStories() {
+    var runOf = {}; // a continuation run's key (data-fk): whose text it goes on with
+    $$('.np-col > [data-fk][data-story]', stage).forEach(function (n) { runOf[n.dataset.fk] = n.dataset.story; });
+    $$('.np-box', stage).forEach(function (b) {
+      var flow = b.classList.contains('np-k-flow'), cur = flow ? '' : (b.dataset.story || ''), seen = {}, count = 0, last = '';
+      $$(':scope > .np-col > *', b).forEach(function (n) {
+        var d = n.dataset, fk = d.fk || '';
+        if (d.story) cur = d.story; // a headline: what follows is its story's
+        var id = d.story || d.of || runOf[fk] || (fk.charAt(0) === 's' ? fk.slice(1) : '') || cur;
+        if (!id) return;
+        d.sid = id;
+        if (!seen[id]) { seen[id] = true; count++; }
+        last = id;
+      });
+      var own = b.dataset.story || '';
+      if (own) {
+        // Its own headline, photos and the rest are its own story's; "SEE
+        // PAGE" is the story its last column ends on.
+        $$(':scope > :not(.np-col):not(.np-src):not(template)', b).forEach(function (n) {
+          n.dataset.sid = n.classList.contains('np-see') && last ? last : own;
+        });
+      }
+      b.classList.toggle('np-multi', flow || count > 1);
+    });
+  }
+  // The story chosen, shown on the pages: its boxes, and in a box of
+  // several stories its own parts.
+  function showSel(id) {
+    $$('.sel', stage).forEach(function (s) { s.classList.remove('sel'); });
+    $$('.np-sel', stage).forEach(function (s) { s.classList.remove('np-sel'); });
+    if (!id) return;
+    $$('[data-story="' + id + '"]', stage).forEach(function (s) { s.classList.add('sel'); });
+    $$('.np-multi [data-sid="' + id + '"]', stage).forEach(function (s) { s.classList.add('np-sel'); });
+  }
+  // The story under the pointer, lit in a box of several stories: all its
+  // parts on the page.
+  var lit = '';
+  function light(id) {
+    if (id === lit) return;
+    $$('.np-hov', stage).forEach(function (n) { n.classList.remove('np-hov'); });
+    lit = id || '';
+    if (lit) $$('.np-multi [data-sid="' + lit + '"]', pageEl(state.page)).forEach(function (n) { n.classList.add('np-hov'); });
+  }
+  stage.addEventListener('mouseover', function (e) {
+    var n = e.target.closest ? e.target.closest('.np-multi [data-sid]') : null;
+    light(n ? n.dataset.sid : '');
+  });
+  stage.addEventListener('mouseleave', function () { light(''); });
+
   // The pages are set: the view drawn again, the pages' pictures in the
   // page list.
   var t0 = Date.now();
@@ -1887,8 +1944,9 @@
     body.classList.remove('ep-setting');
     if (setNote) setNote.remove();
     setNote = null;
+    markStories();
     draw();
-    if (state.story) $$('[data-story="' + state.story + '"]', stage).forEach(function (s) { s.classList.add('sel'); }); // the story chosen, on the pages as set
+    showSel(state.story); // the story chosen, on the pages as set
     thumbs();
     showThumb(side.querySelector('.ep-thumb.on'));
     body.classList.add('ep-set');
@@ -1925,7 +1983,7 @@
             laid.put({ at: Date.now(), pages: pages.map(function (p) {
               var c = p.cloneNode(true);
               $$('.np-src', c).forEach(function (n) { n.remove(); });
-              $$('.sel', c).forEach(function (n) { n.classList.remove('sel'); });
+              $$('.sel, .np-sel, .np-hov', c).forEach(function (n) { n.classList.remove('sel', 'np-sel', 'np-hov'); });
               c.style.transform = '';
               return c.outerHTML;
             }) });
