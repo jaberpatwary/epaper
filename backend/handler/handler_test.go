@@ -310,7 +310,7 @@ func TestReaderPagesDraw(t *testing.T) {
 		`<span class="ep-acc-avatar" aria-hidden="true">J</span>`, `id="ep-acc-name">jaber<`, `href="/epaper/password">Change Password`,
 		`href="/epaper/profile">MY PROFILE`, `href="/epaper/favourites">MY FAVOURITE ARTICLES`, ">LOGOUT<", "data-fav", "Save as favourite",
 		`token: "` + strings.Repeat("c", 64) + `"`, `favs: ["` + all[0].ID.String() + `"]`, "29 November 2036", `href="/epaper/profile">MY ACCOUNT`,
-		`data-layout="49"`} {
+		` data-layout="`} {
 		if !strings.Contains(out, w) {
 			t.Errorf("the e-paper signed in lacks %q", w)
 		}

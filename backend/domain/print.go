@@ -280,11 +280,13 @@ type drawnBox struct {
 }
 
 // flowItem is a story begun on an earlier page whose rest a continuation
-// page may hold: the key of its box, its headline and page.
+// page may hold: the key of its box, its headline and page (and, begun in
+// another group's pages, that group: "FROM RISING STAR PAGE 1").
 type flowItem struct {
-	Key      string
-	Title    string
-	FromPage int
+	Key       string
+	Title     string
+	FromPage  int
+	FromGroup string
 }
 
 // pageCols is how many columns of text a box is set in: the paper sets a

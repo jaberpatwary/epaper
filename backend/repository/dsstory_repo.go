@@ -24,6 +24,9 @@ type DSStoryRepository interface {
 	// Before is the latest n stories with text published before t, not
 	// videos.
 	Before(t time.Time, n int) []domain.DSStory
+	// LatestOfDesks is each desk's latest n stories with text published
+	// before t, not videos, however old.
+	LatestOfDesks(t time.Time, n int) []domain.DSStory
 	// Since is the stories published since t, not videos, oldest first.
 	Since(t time.Time) []domain.DSStory
 	// Latest is the n newest stories with text, not videos (the breaking
@@ -93,6 +96,19 @@ func (r *dsStoryRepository) Before(t time.Time, n int) []domain.DSStory {
 	r.db.Where("published_at < ? AND chars > 0 AND desk <> ?", t, domain.DeskVideo).
 		Order("published_at desc").Limit(n).Find(&list)
 	return list
+}
+
+func (r *dsStoryRepository) LatestOfDesks(t time.Time, n int) []domain.DSStory {
+	var desks []string
+	r.db.Model(&domain.DSStory{}).Where("published_at < ? AND chars > 0 AND desk <> ?", t, domain.DeskVideo).
+		Distinct("desk").Pluck("desk", &desks)
+	var out []domain.DSStory
+	for _, d := range desks {
+		var list []domain.DSStory
+		r.db.Where("desk = ? AND published_at < ? AND chars > 0", d, t).Order("published_at desc").Limit(n).Find(&list)
+		out = append(out, list...)
+	}
+	return out
 }
 
 func (r *dsStoryRepository) Since(t time.Time) []domain.DSStory {

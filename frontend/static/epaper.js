@@ -523,6 +523,16 @@
     var items = function () {
       var list = box.classList.contains('np-k-jump') ? (jumps[box.dataset.jump] || []).map(function (n) { return n.cloneNode(true); }) : textItems(box.querySelector('.np-src'));
       if (!list.length) return list;
+      // Its pull quotes (fillBox): spread through its own text.
+      if (box._pull && !box.classList.contains('np-k-jump')) {
+        var n0 = list.length;
+        box._pull.forEach(function (q, k) {
+          var d = document.createElement('div');
+          d.className = 'np-pull';
+          d.textContent = q.text;
+          list.splice(Math.min(n0, Math.max(1, Math.round(n0 * q.at))) + k, 0, d);
+        });
+      }
       // Stories set under this one (fillBox): each under its own headline.
       // In the IN BRIEF column each is a brief: its headline and first lines.
       // Elsewhere a story set under another has its headline, its photo (the
@@ -647,32 +657,39 @@
   // The next story to set under a box's own: a box kept for a story's rest
   // takes its own story first, then the page's spares (anyPage: those of
   // any page of its edition; 'all': of any page at all).
-  // The Daily Star edition's desks whose stories may fill each other's
-  // gaps: the news desks among themselves, the views, the features; sport
-  // and business each only their own.
-  var FAMILY = { front: 'news', back: 'news', national: 'news', city: 'news', district: 'news', world: 'news', tech: 'news', photo: 'news',
-    editorial: 'views', opinion: 'views', law: 'views', 'slow-reads': 'views',
-    arts: 'features', books: 'features', weekend: 'features', ds: 'features', health: 'features', lifestyle: 'features', youth: 'features',
-    sports: 'sports', business: 'business' };
-  function family(desk) { return FAMILY[desk || ''] || desk || ''; }
+  // The Daily Star edition prints no story twice and each on its desk's
+  // pages: a box takes a story of the day only (an older one only on its
+  // own page: a desk's page on a day it has nothing new), and from another
+  // page only one of its page's desk; the Bangladesh desks (national, city,
+  // district, the front and back pages) take each other's, the back page
+  // the world's too, the editorial page the op-eds.
+  var BD = { front: 1, back: 1, national: 1, city: 1, district: 1 };
+  function mayTake(pageDesk, storyDesk) {
+    return pageDesk === storyDesk || !!(BD[pageDesk] && BD[storyDesk]) ||
+      (pageDesk === 'back' && storyDesk === 'world') || (pageDesk === 'editorial' && storyDesk === 'opinion');
+  }
   function nextSpare(box, anyPage) {
     var alt = box.querySelector(':scope > template.np-alt');
     if (alt && !alt.dataset.used) return alt;
     var pg = box.closest('.np-page');
     var from = anyPage === 'all' ? pages : anyPage ? pages.filter(function (p) { return p.dataset.group === pg.dataset.group; }) : [pg];
-    var fam = EP.ds && anyPage ? family(pg.dataset.desk) : null;
-    // The day's stories first; then, to fill the last gaps, the older ones
-    // the continuation pages would end on (the Daily Star edition's
-    // fillers), of the box's own kind of news, its own desk's first.
-    for (var pass = 0; pass < (anyPage === 'all' ? 2 : 1); pass++) {
+    if (EP.ds) {
       var cands = [];
+      from.forEach(function (p) {
+        $$('template.np-spare', p).forEach(function (t) {
+          if (t.dataset.used || t.dataset.filler) return;
+          if (p !== pg && (t.dataset.older || !mayTake(pg.dataset.desk, t.dataset.desk))) return;
+          cands.push(t);
+        });
+      });
+      return cands.filter(function (t) { return t.dataset.desk === pg.dataset.desk; })[0] || cands[0] || null;
+    }
+    // (The copy's own edition: the day's stories first, then an older one.)
+    for (var pass = 0; pass < (anyPage === 'all' ? 2 : 1); pass++) {
       for (var i = 0; i < from.length; i++) {
-        cands = cands.concat($$('template.np-spare', from[i]).filter(function (t) {
-          return !t.dataset.used && !t.dataset.filler === !pass && (!fam || family(t.dataset.desk) === fam);
-        }));
+        var next = $$('template.np-spare', from[i]).filter(function (t) { return !t.dataset.used && !t.dataset.filler === !pass; })[0];
+        if (next) return next;
       }
-      var own = cands.filter(function (t) { return fam && t.dataset.desk === pg.dataset.desk; })[0];
-      if (own || cands[0]) return own || cands[0];
     }
     return null;
   }
@@ -807,6 +824,44 @@
         if (emptyShare(box) < 0.06) break;
       }
     }
+    // The Daily Star edition: a box still a sixth empty when no story of the
+    // day is left for it (the last pass) takes, as the paper does, a pull
+    // quote: a sentence of its own story's set large between rules; a box
+    // still a third empty, a second one.
+    if (EP.ds && story && anyPage === 'all' && fits(box) && emptyShare(box) >= 0.15) {
+      var qs = pullQuotes(box);
+      for (var qi = 0; qi < qs.length && emptyShare(box) >= (qi ? 0.3 : 0.15); qi++) {
+        // The first a third of the way through the text, the second three
+        // quarters (else nine tenths): two quotes stand in columns of their
+        // own, not one over the other.
+        var ok = false, at = qi ? [0.75, 0.9] : [0.33];
+        for (var ti = 0; ti < at.length && !ok; ti++) {
+          box._pull = (box._pull || []).concat([{ text: qs[qi], at: at[ti] }]);
+          relay(box);
+          var set = $$(':scope > .np-col > .np-pull', box);
+          ok = fits(box) && !(set.length > 1 && set[0].parentNode === set[1].parentNode);
+          if (!ok) { box._pull.pop(); relay(box); }
+        }
+        if (!ok) break;
+      }
+    }
+  }
+  // A story's pull quotes: sentences of its own text (not its first
+  // paragraph's), of 50 to 170 characters, those quoting someone first; two
+  // at most.
+  function pullQuotes(box) {
+    var src = box.querySelector(':scope > .np-src');
+    if (!src) return [];
+    var sents = [];
+    $$('p', src).slice(1).forEach(function (p) {
+      var t = p.textContent.replace(/\s+/g, ' ').trim();
+      (t.match(/[^.!?]+[.!?]+["”’]?/g) || []).forEach(function (s) {
+        s = s.trim();
+        if (s.length >= 50 && s.length <= 170 && /^["“‘A-Z0-9]/.test(s) && !/\b[A-Z][a-z]?\.$/.test(s)) sents.push(s);
+      });
+    });
+    var quoting = sents.filter(function (s) { return /[“"]/.test(s); });
+    return quoting.concat(sents.filter(function (s) { return quoting.indexOf(s) < 0; })).slice(0, 2);
   }
   // A box kept for a story's rest that none came to (it fitted where it
   // began) sets its own story instead.
@@ -920,12 +975,27 @@
       pourChain(chains[g], from);
     });
   }
+  // The desks as the paper names their pages: a story no page of its own
+  // desk had room for, set whole in another's continuation pages, is headed
+  // by its desk's name ("INTERNATIONAL"), once for those that follow it.
+  var DESK_NAMES = { national: 'NEWS', city: 'DHAKA', district: 'NEWS', world: 'INTERNATIONAL', editorial: 'EDITORIAL',
+    opinion: 'OPINION', arts: 'ARTS & ENTERTAINMENT', sports: 'SPORT', business: 'BUSINESS', lifestyle: 'LIFESTYLE',
+    youth: 'RISING STAR', law: 'LAW & OUR RIGHTS', health: 'HEALTH', 'slow-reads': 'SLOW READS', books: 'LITERATURE',
+    ds: 'STAR FEATURES', weekend: 'WEEKEND READ', tech: 'TECH & STARTUP', photo: 'IN PICTURES' };
+  // A run's own desks: the Dhaka Edition's news desks, or a supplement's.
+  function runDesks(group) {
+    if (!group) return { national: 1, city: 1, district: 1, front: 1, back: 1 };
+    var own = {};
+    pages.forEach(function (p) { if ((p.dataset.group || '') === group && p.dataset.desk) own[p.dataset.desk] = 1; });
+    return own;
+  }
   // What a run of continuation boxes sets: the rest of every box of its
   // group's pages that goes on, in the pages' order, each under its headline
-  // and "FROM PAGE 3"; the stories no page took, whole; and apart, the older
-  // stories it may end on (fillers). Each node is marked with whose it is.
+  // and "FROM PAGE 3"; the stories no page took, whole (another desk's under
+  // its desk's name); and apart, the older stories it may end on (fillers).
+  // Each node is marked with whose it is.
   function flowItems(boxes, groups) {
-    var items = [], fillers = [];
+    var items = [], fillers = [], own = runDesks(groups[0]), lastDesk = '';
     $$('template.np-flowitem', boxes[0]).forEach(function (t) {
       var rest = jumps[t.dataset.key];
       if (!rest || !rest.length) return;
@@ -942,7 +1012,7 @@
       h4.textContent = of ? rest[0].dataset.ofTitle : t.dataset.title;
       var from = document.createElement('p');
       from.className = 'np-from';
-      from.textContent = 'FROM PAGE ' + t.dataset.from;
+      from.textContent = 'FROM ' + (t.dataset.fromGroup ? t.dataset.fromGroup.toUpperCase() + ' ' : '') + 'PAGE ' + t.dataset.from;
       h.appendChild(h4);
       h.appendChild(from);
       items.push(h);
@@ -951,9 +1021,21 @@
     pages.filter(function (p) { return groups.indexOf(p.dataset.group || '') >= 0; }).forEach(function (p) {
       $$('template.np-spare', p).forEach(function (t) {
         if (t.dataset.used && !t.dataset.flowed) return;
+        if (t.dataset.older && !t.dataset.used) return; // (an older story no box took is not printed)
         var fk = 's' + t.dataset.story, part = [];
         var head = t.content.querySelector('.np-stackhead');
-        if (head) part.push(head.cloneNode(true));
+        if (head) {
+          head = head.cloneNode(true);
+          var desk = t.dataset.filler ? '' : (t.dataset.desk || '');
+          if (desk && !own[desk] && desk !== lastDesk && DESK_NAMES[desk]) {
+            var name = document.createElement('p');
+            name.className = 'np-flowdesk';
+            name.textContent = DESK_NAMES[desk];
+            head.insertBefore(name, head.firstChild);
+          }
+          if (!t.dataset.filler) lastDesk = own[desk] ? '' : desk;
+          part.push(head);
+        }
         textItems(t.content.querySelector('.np-src')).forEach(function (n) { part.push(n); });
         part.forEach(function (n) { n.dataset.fk = fk; });
         if (t.dataset.filler) fillers.push({ t: t, fk: fk, nodes: part }); else items = items.concat(part);
@@ -1011,7 +1093,7 @@
       }
       left = pourRun(boxes, all(keep), lo);
       if (left.length) (window.EPerrors = window.EPerrors || []).push('the continuation pages hold not all: ' + left.length + ' paragraphs left');
-    } else if (runFull(boxes) < 0.9) {
+    } else if (runFull(boxes) < 0.97) {
       // Room left on the last page: the largest type that still holds it all.
       var lo2 = 1, hi2 = 1.3;
       for (var j = 0; j < 4; j++) {
@@ -1784,7 +1866,7 @@
     var q = search.value.trim().toLowerCase();
     results.innerHTML = '';
     if (q.length < 2) { results.hidden = true; return; }
-    var hits = index.filter(function (s) { return s.hay.indexOf(q) >= 0; }).slice(0, 20);
+    var hits = index.filter(function (s) { return s.hay.indexOf(q) >= 0 && tpl(s.id); }).slice(0, 20);
     if (!hits.length) {
       var p = document.createElement('p');
       p.textContent = 'Nothing found in this edition';
@@ -1945,6 +2027,13 @@
     if (setNote) setNote.remove();
     setNote = null;
     markStories();
+    // An older story (dated) no box took is not printed: nor is it found,
+    // nor stepped to.
+    $$('template.np-spare[data-older]:not([data-used])', stage).forEach(function (t) { t.remove(); });
+    $$('template[id^="st-"]').forEach(function (t) {
+      var id = t.id.slice(3);
+      if (t.content.querySelector('.ep-dated') && !stage.querySelector('[data-story="' + id + '"]:not(template), [data-sid="' + id + '"]')) t.remove();
+    });
     draw();
     showSel(state.story); // the story chosen, on the pages as set
     thumbs();

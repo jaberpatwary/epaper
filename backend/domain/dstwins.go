@@ -223,6 +223,25 @@ func DSTwins(stories, before []DSStory, ranks map[string]DSRank) ([]DSStory, map
 	return kept, twin, out
 }
 
+// DSOlder is the stories of the days before that an edition may print (on
+// the page of a desk with nothing new, dated): those of the last few days
+// (recent) and each desk's latest however old (latest), each once, the
+// latest first; of one story the site put up twice the one put up last, and
+// none that a story of the day (day) tells again.
+func DSOlder(recent, latest, day []DSStory) []DSStory {
+	seen := map[string]bool{}
+	var all []DSStory
+	for _, s := range append(append([]DSStory{}, recent...), latest...) {
+		if id := s.ID.String(); !seen[id] {
+			seen[id] = true
+			all = append(all, s)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].PublishedAt.After(all[j].PublishedAt) })
+	kept, _, _ := DSTwins(all, day, nil)
+	return kept
+}
+
 // Through is the picks with each story left out as a twin replaced by the
 // one kept in its place (a story printed before taken out).
 func (p DSPicks) Through(twins map[string]string) DSPicks {

@@ -109,6 +109,10 @@ func (d *DSEditions) due(date string) string {
 	return ""
 }
 
+// dsOlderEach is how many of each desk's latest stories an edition may
+// print on the desk's page on a day it has nothing new.
+const dsOlderEach = 12
+
 // Build lays out the edition of day (Dhaka) from the stories the site
 // published the day before, and keeps it; the AI editor (when there is
 // one) sets the stories' unsure desks and chooses the front and back pages
@@ -141,6 +145,9 @@ func (d *DSEditions) Build(ctx context.Context, day time.Time) (int, error) {
 	if len(twins) > 0 {
 		log.Printf("[ds] edition %s: %d of %d stories left out, the same story twice or printed before", midnight.Format("2 Jan"), len(twins), all)
 	}
+	// A desk with nothing new prints its latest stories, dated, however old
+	// (the last few days' 400 stories may hold none of a weekly desk's).
+	older = domain.DSOlder(older, d.stories.LatestOfDesks(midnight.AddDate(0, 0, -1), dsOlderEach), stories)
 	date := midnight.Format("2006-01-02")
 	var picks domain.DSPicks
 	if d.editor != nil {

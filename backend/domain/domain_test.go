@@ -536,8 +536,10 @@ func TestLayoutDSEdition(t *testing.T) {
 		}
 	}
 	// The world desk and Lifestyle have nothing new, but older stories; Law,
-	// Health, Books, Star Features and Weekend Read have none at all.
-	for _, desk := range []string{DeskWorld, DeskWorld, DeskWorld, DeskLifestyle, DeskNational, DeskNational, DeskNational, DeskDistrict} {
+	// Health, Books, Star Features and Weekend Read have none at all. (Desks
+	// with new stories have older ones too: printed by no page.)
+	for _, desk := range []string{DeskWorld, DeskWorld, DeskWorld, DeskLifestyle, DeskNational, DeskNational, DeskNational, DeskDistrict,
+		DeskArts, DeskArts, DeskSports, DeskBusiness, DeskBusiness, DeskTech} {
 		n++
 		older = append(older, dsTestStory(n, desk, day.AddDate(0, 0, -3).Add(time.Duration(n)*time.Minute), 2500, true))
 	}
@@ -561,17 +563,19 @@ func TestLayoutDSEdition(t *testing.T) {
 				t.Errorf("continuation page %d: layout %q, %d stories", p.No, p.Layout, len(p.Stories))
 			}
 		}
-		for _, id := range p.Fillers {
-			if day1[id] {
-				t.Errorf("a story of the day is a filler on page %d", p.No)
-			}
-			placed[id]++
+		if len(p.Fillers) > 0 {
+			t.Errorf("page %d ends on %d older stories: the paper prints none to fill room", p.No, len(p.Fillers))
 		}
 		if p.Layout == DSPhotosKey { // the photographs of stories printed elsewhere
 			continue
 		}
 		for _, id := range p.Stories {
 			placed[id]++
+			// An older story only on a desk's page on a day it has nothing
+			// new (no story a paper before printed fills another's room).
+			if !day1[id] && !p.Older {
+				t.Errorf("page %d (%s) prints an older story, though its desk has new ones", p.No, p.Desk)
+			}
 		}
 	}
 	for _, s := range stories {
@@ -599,6 +603,20 @@ func TestLayoutDSEdition(t *testing.T) {
 	for _, p := range pages {
 		if p.Desk == DeskWorld && (!p.Older || len(p.Stories) == 0) {
 			t.Errorf("the world page should print the older world stories: older=%v, %d stories", p.Older, len(p.Stories))
+		}
+	}
+	// A page of older stories holds them whole: none goes on in the
+	// continuation pages (but a page's one story that fits nowhere).
+	byID0 := map[string]Article{}
+	for _, s := range append(append([]DSStory{}, stories...), older...) {
+		byID0[s.ID.String()] = s.Article(day)
+	}
+	for _, p := range pages {
+		if !p.Older || len(p.Stories) < 2 {
+			continue
+		}
+		if f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{p}, byID0); f[0].over > 0 {
+			t.Errorf("page %d (%s, older stories): %d characters go on", p.No, p.Desk, f[0].over)
 		}
 	}
 
@@ -639,6 +657,162 @@ func TestLayoutDSEdition(t *testing.T) {
 		if text[s.ID.String()] != 1 {
 			t.Errorf("%s (%s) is set %d times", s.Title, s.Desk, text[s.ID.String()])
 		}
+	}
+}
+
+// No page of gaps: the city's page, on a day Dhaka has little, takes
+// national stories of the day (those of Dhaka's places first); a desk's last
+// page its stories would fill less than half of is joined to the one before.
+func TestDSFullPages(t *testing.T) {
+	day := time.Date(2026, 12, 3, 0, 0, 0, 0, Dhaka)
+	at := day.AddDate(0, 0, -1).Add(9 * time.Hour)
+	var stories []DSStory
+	n := 0
+	add := func(desk string, k, chars int) []DSStory {
+		var out []DSStory
+		for i := 0; i < k; i++ {
+			n++
+			s := dsTestStory(n, desk, at.Add(time.Duration(n)*time.Minute), chars+(n*389)%1500, n%2 == 0)
+			stories = append(stories, s)
+			out = append(out, s)
+		}
+		return out
+	}
+	add(DeskCity, 1, 900)
+	add(DeskNational, 38, 2500)
+	// Two national stories of Dhaka's places, short (the front and back pages,
+	// laid out first, take the longest).
+	add(DeskNational, 2, 700)
+	stories[len(stories)-2].Title, stories[len(stories)-1].Title = "Waterlogging in the capital after rain", "Metro rail runs late at night"
+	add(DeskWorld, 7, 2600)
+	add(DeskDistrict, 12, 2200)
+	pages := LayoutDSEdition(stories, nil, map[string]DSRank{}, day, DSPicks{})
+	byID := map[string]DSStory{}
+	for _, s := range stories {
+		byID[s.ID.String()] = s
+	}
+	var city *EditionPage
+	perDesk := map[string][]EditionPage{}
+	for i, p := range pages {
+		if p.Desk == DeskCity {
+			city = &pages[i]
+		}
+		if !p.Cont && !p.Older && p.Desk != "front" && p.Desk != "back" && p.Layout != DSPhotosKey {
+			perDesk[p.Desk] = append(perDesk[p.Desk], p)
+		}
+	}
+	if city == nil {
+		t.Fatal("no city page")
+	}
+	lent := map[string]bool{}
+	for _, id := range city.Stories {
+		if byID[id].Desk == DeskNational {
+			lent[byID[id].Title] = true
+		}
+	}
+	if len(city.Stories) < 3 || !lent["Waterlogging in the capital after rain"] || !lent["Metro rail runs late at night"] {
+		t.Errorf("the city page: %d stories, national ones %v (want more, Dhaka's first)", len(city.Stories), lent)
+	}
+	arts := map[string]Article{}
+	for _, s := range stories {
+		arts[s.ID.String()] = s.Article(day)
+	}
+	for desk, list := range perDesk {
+		if len(list) < 2 {
+			continue
+		}
+		last := list[len(list)-1]
+		f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{last}, arts)
+		if used := f[0].room - f[0].free + min(f[0].spare, f[0].free); used*2 < f[0].room {
+			t.Errorf("the %s desk's last page holds %d characters, room for %d", desk, used, f[0].room)
+		}
+	}
+	// A desk's pages but its last are mostly full (epaper.js fills the rest:
+	// photos, type).
+	for _, list := range perDesk {
+		for _, p := range list[:len(list)-1] {
+			f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{p}, arts)
+			if used := f[0].room - f[0].free + min(f[0].spare, f[0].free); used*10 < f[0].room*7 {
+				t.Errorf("page %d (%s): its stories fill %d of %d characters' room", p.No, p.Desk, used, f[0].room)
+			}
+		}
+	}
+}
+
+// A supplement with no continuation page of its own goes on in the Dhaka
+// Edition's, after the Dhaka Edition's own, "FROM RISING STAR PAGE 1".
+func TestDSContinueIntoDhaka(t *testing.T) {
+	story := func(title string) drawnBox {
+		return drawnBox{Kind: "story", Has: true, Story: Article{ID: uuid.New(), Title: title}}
+	}
+	drawn := []DrawnPage{
+		{No: 1, GNo: 1, Boxes: []drawnBox{story("Front")}},
+		{No: 2, GNo: 2, Cont: true, Boxes: []drawnBox{{Kind: "flow"}}},
+		{No: 3, GNo: 1, Group: "Business", Boxes: []drawnBox{story("Biz")}},
+		{No: 4, GNo: 2, Group: "Business", Cont: true, Boxes: []drawnBox{{Kind: "flow"}}},
+		{No: 5, GNo: 1, Group: "Rising Star", Boxes: []drawnBox{story("Viva")}},
+	}
+	dsContinue(drawn)
+	var got []string
+	for _, f := range drawn[1].Boxes[0].Flow {
+		got = append(got, fmt.Sprintf("%s from %s %d", f.Title, f.FromGroup, f.FromPage))
+	}
+	if strings.Join(got, "; ") != "Front from  1; Viva from Rising Star 1" {
+		t.Errorf("the Dhaka Edition's continuation: %v", got)
+	}
+	if b := drawn[4].Boxes[0]; b.JumpKey == "" || b.JumpPage != 2 {
+		t.Errorf("the Rising Star story goes on at page %d (key %q)", b.JumpPage, b.JumpKey)
+	}
+	if f := drawn[3].Boxes[0].Flow; len(f) != 1 || f[0].Title != "Biz" {
+		t.Errorf("Business keeps its own continuation page: %v", f)
+	}
+}
+
+// A page with room takes a story of the day another page has none for only
+// from its own desk; the Bangladesh desks share, the back page takes any
+// news; the world's, the features, sport and business keep to their own.
+func TestDSShares(t *testing.T) {
+	for _, c := range []struct {
+		to, from string
+		ok       bool
+	}{
+		{DeskCity, DeskNational, true}, {DeskNational, DeskDistrict, true}, {DeskWorld, DeskWorld, true},
+		{"back", DeskWorld, true}, {"back", DeskCity, true},
+		{DeskNational, DeskWorld, false}, {DeskWorld, DeskNational, false}, {DeskCity, DeskTech, false},
+		{DeskArts, DeskLifestyle, false}, {"back", DeskSports, false},
+	} {
+		if dsShares(c.to, c.from) != c.ok {
+			t.Errorf("dsShares(%s, %s) = %v", c.to, c.from, !c.ok)
+		}
+	}
+}
+
+// The stories of the days before an edition may print: each desk's latest
+// however old, each once, the latest first; of one story put up twice the
+// later; none a story of the day tells again.
+func TestDSOlder(t *testing.T) {
+	day := time.Date(2026, 12, 3, 0, 0, 0, 0, Dhaka)
+	at := func(days int) time.Time { return day.AddDate(0, 0, -days).Add(10 * time.Hour) }
+	story := func(id, desk, title, subject string, when time.Time) DSStory {
+		return twinStory("https://www.thedailystar.net/"+desk+"/news/"+id, desk+"/news", desk, title, twinBody(subject, 12), when)
+	}
+	recent := []DSStory{story("ferry", DeskNational, "Ferry capsizes in Meghna river", "ferry", at(2))}
+	lawOld := story("tenants", DeskLaw, "Rights of tenants under the new law", "tenants", at(9))
+	lawOlder := story("bail", DeskLaw, "Bail in cyber cases explained", "bail", at(16))
+	// The site's online version and the print one of a health story.
+	online := story("dengue-online", DeskHealth, "Dengue cases rise in Dhaka", "dengue", at(5))
+	print := story("dengue-print", DeskHealth, "Dengue cases rise again in the capital", "dengue", at(5).Add(10*time.Hour))
+	// An older story the day's tells again.
+	told := story("floods", DeskWorld, "Floods hit Pakistan", "floods", at(4))
+	today := []DSStory{story("floods-dead", DeskWorld, "Floods hit Pakistan, many dead", "floods", day.Add(-5*time.Hour))}
+	got := DSOlder(recent, []DSStory{lawOld, lawOlder, online, print, told, recent[0]}, today)
+	var titles []string
+	for _, s := range got {
+		titles = append(titles, s.Title)
+	}
+	want := []string{"Ferry capsizes in Meghna river", "Dengue cases rise again in the capital", "Rights of tenants under the new law", "Bail in cyber cases explained"}
+	if strings.Join(titles, " | ") != strings.Join(want, " | ") {
+		t.Errorf("older stories:\n got %v\nwant %v", titles, want)
 	}
 }
 

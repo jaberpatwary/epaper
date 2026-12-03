@@ -7,7 +7,7 @@
   <title>Daily Star ePaper, English News Paper, Today Newspaper, Online News Epaper</title>
   <meta name="description" content="Daily Star ePaper: English Newspaper provide all latest news from Bangladesh. Current headlines, breaking news on business, sports, world and entertainment with exclusive Opinions and Editorials.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&family=Fira+Sans+Extra+Condensed:wght@600;700&family=Tinos:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Roboto+Serif:opsz,wdth,wght@8..144,75..100,400..700&display=swap">
-  <link rel="stylesheet" href="/epaper/static/epaper.css?v=56">
+  <link rel="stylesheet" href="/epaper/static/epaper.css?v=58">
 </head>
 <body class="ep{{ if eq .View 2 }} ep-clipview{{ end }}">
 
@@ -182,7 +182,7 @@
   <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
        laidKey): raised only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=56" data-layout="51"></script>
+  <script src="/epaper/static/epaper.js?v=64" data-layout="59"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>
@@ -319,7 +319,7 @@
   </header>
   {{ end }}
   {{ range $p.Boxes }}{{ if .Has }}{{ template "ep_box" . }}{{ end }}{{ end }}
-  {{ range $p.Spares }}<template class="np-spare" data-story="{{ .ID }}"{{ if .FromDS }} data-desk="{{ .Section }}"{{ end }}{{ if .ImageURL }} data-img="{{ epImg .ImageURL 1000 }}" data-full="{{ .ImageURL }}"{{ end }}><div class="np-stackhead" data-story="{{ .ID }}"><h4>{{ .Title }}</h4>{{ if .Byline }}<p class="np-byline">{{ bylineOf .Byline }}</p>{{ end }}{{ if .Dated }}<p class="np-dated">{{ .Dated }}</p>{{ end }}</div><div class="np-src" hidden>{{ if .Brief }}<p>{{ .Summary }}</p>{{ else }}{{ safeHTML (textOnly .Content) }}{{ end }}</div></template>{{ end }}
+  {{ range $p.Spares }}<template class="np-spare" data-story="{{ .ID }}"{{ if .FromDS }} data-desk="{{ .Section }}"{{ end }}{{ if .Dated }} data-older="1"{{ end }}{{ if .ImageURL }} data-img="{{ epImg .ImageURL 1000 }}" data-full="{{ .ImageURL }}"{{ end }}><div class="np-stackhead" data-story="{{ .ID }}"><h4>{{ .Title }}</h4>{{ if .Byline }}<p class="np-byline">{{ bylineOf .Byline }}</p>{{ end }}{{ if .Dated }}<p class="np-dated">{{ .Dated }}</p>{{ end }}</div><div class="np-src" hidden>{{ if .Brief }}<p>{{ .Summary }}</p>{{ else }}{{ safeHTML (textOnly .Content) }}{{ end }}</div></template>{{ end }}
   {{ range $p.Fillers }}<template class="np-spare" data-filler="1" data-story="{{ .ID }}" data-desk="{{ .Section }}"><div class="np-stackhead" data-story="{{ .ID }}"><h4>{{ .Title }}</h4>{{ if .Byline }}<p class="np-byline">{{ bylineOf .Byline }}</p>{{ end }}{{ if .Dated }}<p class="np-dated">{{ .Dated }}</p>{{ end }}</div><div class="np-src" hidden>{{ safeHTML (textOnly .Content) }}</div></template>{{ end }}
   {{ if and $p.Desk (not $p.Cont) (not $p.Stories) }}<p class="np-nonews">No stories from this desk yet.</p>{{ end }}
   {{ if eq $t "EDITORIAL" }}
@@ -358,7 +358,7 @@
   <p class="np-caption">{{ photoCaption $a }}</p>
   <p class="np-credit">{{ photoCredit $a }}</p>
   {{ else if eq .Kind "flow" }}
-  <div class="np-flowsrc" hidden>{{ range .Flow }}<template class="np-flowitem" data-key="{{ .Key }}" data-from="{{ .FromPage }}" data-title="{{ .Title }}"></template>{{ end }}</div>
+  <div class="np-flowsrc" hidden>{{ range .Flow }}<template class="np-flowitem" data-key="{{ .Key }}" data-from="{{ .FromPage }}"{{ with .FromGroup }} data-from-group="{{ . }}"{{ end }} data-title="{{ .Title }}"></template>{{ end }}</div>
   {{ else if eq .Kind "brief" }}
   <header class="np-brief-head"><span>IN BRIEF</span></header>
   <div class="np-src" hidden>{{ range .Briefs }}{{ if .FromDS }}<h4 data-story="{{ .ID }}">{{ .Title }}</h4>{{ safeHTML (textOnly .Content) }}{{ else }}<div class="np-bitem" data-story="{{ .ID }}"><h4>{{ .Title }}</h4><p>{{ if .Summary }}{{ .Summary }}{{ else }}{{ caption . }}{{ end }}</p></div>{{ end }}{{ end }}</div>

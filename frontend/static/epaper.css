@@ -283,6 +283,15 @@ body.ep-sticky .ep-clip-tools { top: 70px; }
 .np-dated { margin-top: 3px !important; font: 700 6.6px/1 var(--body); letter-spacing: .02em; color: #555; }
 .np-nonews { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font: italic 14px var(--body); color: #777; }
 .np-flowhead .np-from, .np-stackhead .np-byline { margin: 0 0 4px !important; }
+/* A story another desk's page had no room for, set whole in the continuation
+   pages: its desk's name over it (and those of its desk that follow). */
+.np-stackhead .np-flowdesk { margin: 0 0 5px !important; padding: 2px 0 1px; border-top: 2px solid #111; border-bottom: 1px solid #111;
+  font: 700 7.4px/1.25 var(--body); letter-spacing: .08em; text-transform: uppercase; text-align: center; text-indent: 0; }
+.np-stackhead:has(> .np-flowdesk) { border-top: 0; padding-top: 0; }
+/* A pull quote: a sentence of the story's own, set large between rules, in a
+   box its text and photo leave room in (epaper.js fillBox). */
+.np-col > .np-pull { margin: 7px 0 9px; padding: 6px 0 5px; border-top: 2px solid #111; border-bottom: 1px solid #111;
+  font: italic 700 calc(12.6px * var(--ts, 1))/1.22 var(--hed); color: #111; text-align: left; text-indent: 0; hyphens: manual; }
 .np-k-flow { cursor: default; }
 .ep-read .ep-kicker { font: 700 calc(var(--px) * .8)/1.2 "Roboto Serif", Georgia, serif; font-stretch: 86%; text-transform: uppercase; letter-spacing: .02em; color: #b00016; margin: 0 0 6px; }
 .ep-read .ep-dated { font: 700 calc(var(--px) * .7)/1.2 var(--ui); color: var(--muted); text-transform: uppercase; margin: -8px 0 14px; }

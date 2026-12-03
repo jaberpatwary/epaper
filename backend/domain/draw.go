@@ -167,28 +167,33 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 // dsContinue ties every story box of a group's pages (and its IN BRIEF
 // column) to the group's continuation pages: what the box cannot hold goes
 // on there, after "SEE PAGE"; each continuation page's box lists the boxes
-// whose rest it may hold, in page order. (epaper.js pours the rests and sets
+// whose rest it may hold, in page order. A group with no continuation page
+// of its own (a weekly's few stories) goes on in the Dhaka Edition's, after
+// its own ("FROM RISING STAR PAGE 1"). (epaper.js pours the rests and sets
 // the page and column each goes on in.)
 func dsContinue(drawn []DrawnPage) {
 	byGroup := map[string][]int{}
+	contsOf := map[string][]int{}
 	var order []string
 	for i, d := range drawn {
 		if _, ok := byGroup[d.Group]; !ok {
 			order = append(order, d.Group)
 		}
 		byGroup[d.Group] = append(byGroup[d.Group], i)
-	}
-	for _, g := range order {
-		var conts []int
-		for _, i := range byGroup[g] {
-			if drawn[i].Cont {
-				conts = append(conts, i)
-			}
+		if d.Cont {
+			contsOf[d.Group] = append(contsOf[d.Group], i)
 		}
+	}
+	items := map[string][]flowItem{}
+	for _, g := range order {
+		into, from := g, ""
+		if len(contsOf[g]) == 0 {
+			into, from = "", g // (the Dhaka Edition's; with none, its boxes hold all, type set smaller)
+		}
+		conts := contsOf[into]
 		if len(conts) == 0 {
 			continue
 		}
-		var items []flowItem
 		for _, i := range byGroup[g] {
 			if drawn[i].Cont {
 				continue
@@ -204,9 +209,11 @@ func dsContinue(drawn []DrawnPage) {
 				if b.Kind == "brief" {
 					title = "In brief"
 				}
-				items = append(items, flowItem{Key: b.JumpKey, Title: title, FromPage: drawn[i].GNo})
+				items[into] = append(items[into], flowItem{Key: b.JumpKey, Title: title, FromPage: drawn[i].GNo, FromGroup: from})
 			}
 		}
+	}
+	for g, conts := range contsOf {
 		flowGroup := g
 		if flowGroup == "" {
 			flowGroup = "Dhaka"
@@ -214,7 +221,7 @@ func dsContinue(drawn []DrawnPage) {
 		for _, i := range conts {
 			for bi := range drawn[i].Boxes {
 				if b := &drawn[i].Boxes[bi]; b.Kind == "flow" {
-					b.Has, b.Flow, b.FlowGroup = true, items, flowGroup
+					b.Has, b.Flow, b.FlowGroup = true, items[g], flowGroup
 				}
 			}
 		}

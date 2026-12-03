@@ -44,20 +44,41 @@ A computer that was off at midnight makes the edition as soon as it is on.
   city, district, world, editorial, opinion, arts, sport, business, health,
   slow reads, law, books, Star features, youth, lifestyle, weekend, photo,
   tech). Every desk has its page every day; a desk with nothing new prints
-  its latest stories, dated. A story from a district that names the
-  country's leaders or national bodies (the prime minister at a parade in
-  Jashore, BGB sent to ten districts) is national news by the rules' guess,
-  and the AI editor decides; the Bangladesh Business Awards' pages are
-  Business.
+  its latest stories, dated, however old (a weekly desk's may be a week
+  old or more), those its boxes hold whole (an older story goes on in no
+  continuation page). No other page prints an older story. A story from a
+  district that names the country's leaders or national bodies (the prime
+  minister at a parade in Jashore, BGB sent to ten districts) is national
+  news by the rules' guess, and the AI editor decides; the Bangladesh
+  Business Awards' pages are Business.
 - **Pages.** Front, its continuation page, the news pages, city, district,
   international, editorial, opinion, art & entertainment, the weekly desks,
   the continuation pages, sport, back; then Business, Rising Star and
   Lifestyle, each with its continuation pages. Business ends on its BIZBACK:
-  its inside pages, its continuation pages, then the back page.
+  its inside pages, its continuation pages, then the back page. A
+  supplement with less to go on than six tenths of a page has none of its
+  own: it goes on in the Dhaka Edition's ("FROM RISING STAR PAGE 1").
 - **Whole stories.** What a box cannot hold goes on in the continuation
-  pages ("SEE PAGE 23 COL 4" → "FROM PAGE 5"). Nothing is cut.
-- **No gaps.** A box with room takes another story under its own; the last
-  continuation page ends on older stories (dated) or slightly larger type.
+  pages ("SEE PAGE 23 COL 4" → "FROM PAGE 5"). Nothing is cut. A story no
+  page of its desk had room for is set whole there, under its desk's name
+  ("INTERNATIONAL", "LIFESTYLE") when it is another desk's.
+- **No gaps, no repeats.** A page is measured as the e-paper draws it (its
+  boxes grown over the room the Star's page gave its advertisements: a news
+  page holds some five times its plan's text). A desk takes as many pages
+  as its stories fill, each page its stories until it is full; a last page
+  they would fill less than half of is joined to the page before. The
+  city's page, on a day Dhaka has too little for it, takes national stories
+  of the day (those naming Dhaka's own places first). A box with room first
+  gives its own story a larger photo and slightly larger type, then takes
+  under its own another story of the day of its desk (the Bangladesh desks,
+  national, city and district, each other's; the back page any news desk's;
+  the editorial page op-eds); a box still a sixth empty takes a pull quote
+  of its own story (a sentence of it set large between rules; two in a box
+  a third empty). The last continuation page's room is taken by slightly
+  larger type. No page's room is filled with a story a paper before
+  printed, nor with another desk's: the world's news, features, sport and
+  business keep to their own pages (`deskPages`, `dsShares`, `lend`,
+  `fitOlder` in dsedition.go; `mayTake`, `pullQuotes` in epaper.js).
 - **No ads.** The site's ads, "Read more" cards and banners are left out.
 - **Each story read on its own.** Where one box holds several stories (a
   continuation page's run, a story set under another's, IN BRIEF), each
