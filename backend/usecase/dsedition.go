@@ -74,7 +74,8 @@ func (d *DSEditions) Start() {
 	}()
 }
 
-// photos are the photos of the stories an edition prints.
+// photos are the photos of the stories an edition prints: their own, and
+// those set in their text (a story's Text View shows them).
 func (d *DSEditions) photos(date string) []string {
 	ed, ok := d.editions.Get(date)
 	if !ok {
@@ -89,7 +90,11 @@ func (d *DSEditions) photos(date string) []string {
 		ids = append(ids, p.Stories...)
 		ids = append(ids, p.Fillers...)
 	}
-	return d.stories.Photos(ids)
+	urls := d.stories.Photos(ids)
+	for _, s := range d.stories.ByIDs(ids) {
+		urls = append(urls, domain.DSBodyPhotos(s.Body)...)
+	}
+	return urls
 }
 
 // due says why the day's edition is to be laid out ("" if not): it is
@@ -119,6 +124,9 @@ const dsOlderEach = 12
 // first, and reads the edition after.
 func (d *DSEditions) Build(ctx context.Context, day time.Time) (int, error) {
 	midnight := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, domain.Dhaka)
+	// (The stories read since last are marked too: a stock picture, or one a
+	// new story is given again, gets no place on the pages.)
+	d.stories.MarkStockPhotos(domain.DSStockPhoto)
 	stories := d.stories.Between(midnight.AddDate(0, 0, -1), midnight)
 	if len(stories) < 8 {
 		return 0, fmt.Errorf("only %d stories of %s read yet", len(stories), midnight.AddDate(0, 0, -1).Format("2 Jan"))

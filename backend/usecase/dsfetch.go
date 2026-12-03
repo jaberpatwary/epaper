@@ -35,6 +35,10 @@ func (f *DSFetcher) Start() {
 	go func() {
 		time.Sleep(20 * time.Second)
 		f.reDesk()
+		f.recleanText()
+		if n, changed := f.repo.MarkStockPhotos(domain.DSStockPhoto); changed > 0 {
+			log.Printf("[ds] %d stories' photos are the site's stock pictures (%d marked anew)", n, changed)
+		}
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), 18*time.Minute)
 			if _, err := f.sampleHome(ctx); err != nil {
@@ -201,6 +205,40 @@ func (f *DSFetcher) backfill(ctx context.Context, want int) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// recleanText cleans the text of the stories kept by older rules than the
+// text's own (gateway.DSReadRules 3: domain.CleanDSBody takes out the
+// site's code written out, its calls to follow its pages, another story's
+// "Read more" card), without reading their pages again.
+func (f *DSFetcher) recleanText() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	seen := map[string]bool{}
+	n, changed := 0, 0
+	for {
+		list := f.repo.ReadByOlderRules(gateway.DSReadRules, 200)
+		fresh := 0
+		for _, s := range list {
+			if seen[s.ID.String()] {
+				continue // (not kept: no loop for ever)
+			}
+			seen[s.ID.String()] = true
+			fresh++
+			body, chars := domain.CleanDSBody(s.Body)
+			if body != s.Body {
+				changed++
+			}
+			f.repo.SetText(s.ID, body, chars, gateway.DSReadRules)
+			n++
+		}
+		if fresh == 0 {
+			break
+		}
+	}
+	if n > 0 {
+		log.Printf("[ds] %d stories' text cleaned by the newer rules (%d changed)", n, changed)
+	}
 }
 
 // rereadOld reads again, the latest first, up to n stories read by older

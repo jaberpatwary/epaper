@@ -9,13 +9,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// Article is the story as the e-paper draws it: the site's text and photo,
-// its byline, kicker and caption; dated when it is older than the edition's
-// day (a desk's latest story on a day it had nothing new).
+// Article is the story as the e-paper draws it: the site's text and photo
+// (not its stock picture: a logo, an icon), its byline, kicker and caption;
+// dated when it is older than the edition's day (a desk's latest story on a
+// day it had nothing new).
 func (s DSStory) Article(day time.Time) Article {
-	a := Article{ID: s.ID, Title: s.Title, Summary: s.Lede, Content: s.Body, ImageURL: s.Photo, SourceName: "The Daily Star",
+	a := Article{ID: s.ID, Title: s.Title, Summary: s.Lede, Content: s.Body, SourceName: "The Daily Star",
 		SourceURL: s.URL, Section: s.Desk, PublishedAt: s.PublishedAt, CreatedAt: s.CreatedAt,
-		Byline: s.Byline, Kicker: s.Kicker, PhotoCaption: s.PhotoCaption, FromDS: true}
+		Byline: s.Byline, Kicker: s.Kicker, FromDS: true}
+	if !s.StockPhoto {
+		a.ImageURL, a.PhotoCaption = s.Photo, s.PhotoCaption
+	}
 	start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, Dhaka).AddDate(0, 0, -1)
 	if s.PublishedAt.Before(start) {
 		a.Dated = strings.ToUpper(s.PublishedAt.In(Dhaka).Format("2 January 2006"))
@@ -61,6 +65,7 @@ type DSStory struct {
 	Chars        int       // the length of the story's text
 	Photo        string    `gorm:"size:1000"` // the lead photo, at its full size
 	PhotoCaption string    `gorm:"size:1000"`
+	StockPhoto   bool      // its photo is the site's stock picture (DSStockPhoto): the paper sets none
 	PublishedAt  time.Time `gorm:"index"`
 	Updated      string    `gorm:"size:60"` // the site's "Updated" line, as it reads
 	Rules        int       // the version of the reading rules it was read by (dsReadRules)

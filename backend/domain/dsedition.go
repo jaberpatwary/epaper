@@ -10,7 +10,7 @@ import (
 
 // dsEditionLayout is the version of these rules: an edition made by older
 // ones is laid out again.
-const DSEditionLayout = 17
+const DSEditionLayout = 20
 
 // dsEditionsTable keeps the Daily Star editions, apart from the editions of
 // the copy's own (or the hosted site's) e-paper.
@@ -695,7 +695,7 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		s.Score = DSScore(s, ranks)
 		b.byDesk[s.Desk] = append(b.byDesk[s.Desk], s)
 		byID[s.ID.String()] = s.Article(day)
-		if s.Photo != "" {
+		if s.Photo != "" && !s.StockPhoto {
 			b.photos = append(b.photos, s)
 		}
 	}

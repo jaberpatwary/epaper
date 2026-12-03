@@ -79,7 +79,19 @@ A computer that was off at midnight makes the edition as soon as it is on.
   printed, nor with another desk's: the world's news, features, sport and
   business keep to their own pages (`deskPages`, `dsShares`, `lend`,
   `fitOlder` in dsedition.go; `mayTake`, `pullQuotes` in epaper.js).
-- **No ads.** The site's ads, "Read more" cards and banners are left out.
+- **No ads.** The site's ads, "Read more" cards and banners are left out;
+  so are the site's code written out in a story's text (an editor's
+  `<a href=…>` pasted into a paragraph, "&nbsp;") and the opinion pages'
+  "Follow The Daily Star Opinion on Facebook … guidelines for submission"
+  (`backend/domain/dsclean.go`; the stories kept before are cleaned so when
+  the e-paper starts, reading rules 3).
+- **News photos.** The site's stock pictures get no place on the pages: one
+  it calls representational, and, with no caption crediting someone, a
+  logo, icon or map, a picture it gives stories days apart again ("What to
+  watch"), or one put up months before the story (the Election
+  Commission's emblem). The box takes the day's news photos instead
+  (`backend/domain/dsphoto.go`; marked when the e-paper starts and before
+  each edition).
 - **Each story read on its own.** Where one box holds several stories (a
   continuation page's run, a story set under another's, IN BRIEF), each
   line is marked with its story (`data-sid`, epaper.js `markStories`): the
@@ -120,6 +132,9 @@ a few calls a night. `DS_AI_EDITOR=false` turns it off.
   checked (the same words in the same places as setting it line by line).
 - A photo the server cannot make smaller (WebP, AVIF) is sent from the site
   at once for six hours, not fetched whole again for every page.
+- The photos of an edition's stories, those set in their text too (the Text
+  View shows them), are made smaller as soon as it is laid out: a reader
+  opening a story does not wait for a photo of many megabytes.
 
 Its notes are at `http://localhost:8083/epaper/editor` (this computer only;
 also in the e-paper's menu).

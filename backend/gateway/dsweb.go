@@ -82,7 +82,10 @@ func ParseDSPage(page, pageURL string) (domain.DSStory, error) {
 	}
 	bodySel := doc.Find(".block-field-blocknodenewsbody .text-formatted").First()
 	if bodySel.Length() > 0 {
-		s.Body, s.Chars = cleanBody(bodySel.Nodes[0], base)
+		s.Body, _ = cleanBody(bodySel.Nodes[0], base)
+		// (Nor the site's code written out in its text, nor its calls to
+		// follow its pages.)
+		s.Body, s.Chars = domain.CleanDSBody(s.Body)
 	}
 	s.Desk, s.DeskSure = domain.DeskOf(s.Path, s.Byline, s.Title, s.Lede)
 	if s.Title == "" {
@@ -401,8 +404,10 @@ func HomeOrder(page string) (order []string, picks map[string]bool, err error) {
 
 // DSReadRules is the version of the rules a story's page is read by: a
 // story read by older rules is read again (DSFetcher), so its text is what
-// the rules take now (2: no "Read more" card of another story).
-const DSReadRules = 2
+// the rules take now (2: no "Read more" card of another story; 3: none of
+// the site's code written out in the text, nor its calls to follow its
+// pages: domain.CleanDSBody, which cleans the text kept, too).
+const DSReadRules = 3
 
 // DSEntry is one story the site's sitemap lists.
 type DSEntry struct {

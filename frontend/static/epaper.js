@@ -1043,14 +1043,16 @@
     });
     return { items: items, fillers: fillers };
   }
-  // Sets a run's text through its boxes in type ts; what is left over.
-  function pourRun(boxes, list, ts) {
-    boxes.forEach(function (b) {
+  // Sets a run's text through its boxes in type ts (the last box in lastTs,
+  // when given); what is left over.
+  function pourRun(boxes, list, ts, lastTs) {
+    boxes.forEach(function (b, i) {
+      var t = i === boxes.length - 1 && lastTs ? lastTs : ts;
       $$(':scope > .np-col', b).forEach(function (c) { c.remove(); });
-      b.dataset.ts = ts.toFixed(3);
+      b.dataset.ts = t.toFixed(3);
       b.style.setProperty('--ts', b.dataset.ts);
       if (!list.length) return;
-      var segs = segments(b.offsetWidth, b.offsetHeight, +b.dataset.cols || 6, [], LH * ts);
+      var segs = segments(b.offsetWidth, b.offsetHeight, +b.dataset.cols || 6, [], LH * t);
       list = pour(b, list, segs).rest;
     });
     return list;
@@ -1083,6 +1085,7 @@
       f.fillers.forEach(function (x) { if (x.fk === left[0].dataset.fk) cut = true; if (cut) delete keep[x.fk]; });
       left = pourRun(boxes, all(keep), 1);
     }
+    var base = 1;
     if (left.length) {
       // Even the day's stories do not fit: no filler, the type smaller.
       keep = {};
@@ -1092,6 +1095,7 @@
         if (pourRun(boxes, all(keep), mid).length) hi = mid; else lo = mid;
       }
       left = pourRun(boxes, all(keep), lo);
+      base = lo;
       if (left.length) (window.EPerrors = window.EPerrors || []).push('the continuation pages hold not all: ' + left.length + ' paragraphs left');
     } else if (runFull(boxes) < 0.97) {
       // Room left on the last page: the largest type that still holds it all.
@@ -1101,6 +1105,20 @@
         if (pourRun(boxes, all(keep), m).length) hi2 = m; else lo2 = m;
       }
       pourRun(boxes, all(keep), lo2);
+      base = lo2;
+    }
+    if (!left.length && boxes.length > 1 && runFull(boxes) < 0.97) {
+      // Still room on the last page (what one size more would not hold on
+      // the pages before): its own type a little larger, to its foot.
+      var lastBox = boxes[boxes.length - 1];
+      var restAt = pourRun(boxes.slice(0, -1), all(keep), base);
+      var tryLast = function (t) { return pourRun([lastBox], restAt.map(function (n) { return n.cloneNode(true); }), t); };
+      var lo3 = base, hi3 = 1.3;
+      for (var q = 0; q < 5; q++) {
+        var m3 = (lo3 + hi3) / 2;
+        if (tryLast(m3).length) hi3 = m3; else lo3 = m3;
+      }
+      tryLast(lo3);
     }
     f.fillers.forEach(function (x) { if (keep[x.fk]) { x.t.dataset.used = '1'; x.t.dataset.flowed = '1'; } });
     boxes.forEach(function (b) {
