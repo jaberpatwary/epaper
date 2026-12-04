@@ -963,3 +963,55 @@ func TestStoryPageNotThePhotoPage(t *testing.T) {
 		t.Errorf("each once: %s", got)
 	}
 }
+
+// newsKey is the key of a news page of the Star's plans shipped with the
+// e-paper.
+func newsKey(t *testing.T) string {
+	for _, d := range allPrintDays() {
+		for ei, e := range d.Eds {
+			for _, p := range e.Pages {
+				if e.Name == "Dhaka Edition" && p.Title == "NEWS" {
+					return layoutKey(d, ei, p.No)
+				}
+			}
+		}
+	}
+	t.Fatal("no news page in the plans")
+	return ""
+}
+
+// No desk's page is left with nothing on it: a last page whose boxes have no
+// room for its stories' text (a page the Star kept for other pages' rest,
+// its one story taken by its photo box) is joined to the one before; a page
+// with room takes another's story that has no box only while that page keeps
+// one (2 December 2026: a NEWS page of the national desk printed nothing).
+func TestDSNoEmptyDeskPage(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, Dhaka)
+	key := newsKey(t)
+	s1, s2 := uuid.New().String(), uuid.New().String()
+	b := &dsBuilder{date: day.Format("2006-01-02"), byID: map[string]Article{
+		s1: {ID: uuid.MustParse(s1), Title: "One", Content: "<p>" + strings.Repeat("Text. ", 200) + "</p>"},
+		s2: {ID: uuid.MustParse(s2), Title: "Two", Content: "<p>" + strings.Repeat("Text. ", 200) + "</p>"},
+	}}
+	out := b.joinLast([]EditionPage{
+		{Desk: DeskNational, Layout: key, Stories: []string{s1}},
+		{Desk: DeskNational, Layout: DSPhotosKey, Stories: []string{s2}}, // (its boxes hold no text)
+	})
+	if len(out) != 1 || strings.Join(out[0].Stories, ",") != s1+","+s2 {
+		t.Errorf("the roomless last page not joined: %+v", out)
+	}
+	pages := []EditionPage{
+		{Desk: DeskNational, Layout: key, Stories: []string{"a"}},
+		{Desk: DeskNational, Layout: key, Stories: []string{"x"}},
+		{Desk: DeskNational, Layout: key, Stories: []string{"y", "z"}},
+	}
+	fits := []dsFit{{free: 9000, room: 12000}, {over: 2000, spares: []string{"x"}}, {over: 2000, free: 0, room: 3000, spares: []string{"z"}}}
+	chars := map[string]int{"a": 2000, "x": 1000, "y": 2000, "z": 1000}
+	b.topUp(pages, fits, chars)
+	if len(pages[1].Stories) != 1 {
+		t.Errorf("a page's one story taken: %v", pages[1].Stories)
+	}
+	if strings.Join(pages[2].Stories, ",") != "y" || !strings.Contains(strings.Join(pages[0].Stories, ","), "z") {
+		t.Errorf("a story with no box not taken by the page with room: %v / %v", pages[0].Stories, pages[2].Stories)
+	}
+}

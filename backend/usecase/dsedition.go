@@ -37,8 +37,11 @@ func NewDSEditions(editions repository.EditionRepository, stories repository.DSS
 // latest plans of the weekday. When the Star's own plans of the day come
 // (in the small hours, epbeta) it is laid out again on them. An edition
 // missing (the computer was off at midnight) is made as soon as it is on.
+// An edition of a day before, kept from older rules, is laid out again by
+// today's (relayOld), one a minute.
 func (d *DSEditions) Start() {
-	refreshed, warmed := map[string]bool{}, map[string]bool{}
+	refreshed, warmed, tried := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	oldDone := false
 	go func() {
 		time.Sleep(45 * time.Second)
 		for {
@@ -60,6 +63,8 @@ func (d *DSEditions) Start() {
 					log.Printf("[ds] edition %s laid out (%s): %d pages", date, why, n)
 					warmed[date] = false
 				}
+			} else if !oldDone {
+				oldDone = !d.relayOld(ctx, date, tried)
 			}
 			// The edition's photos are made smaller before its readers come.
 			if d.images != nil && !warmed[date] {
@@ -112,6 +117,44 @@ func (d *DSEditions) due(date string) string {
 		return "the day's own page plans"
 	}
 	return ""
+}
+
+// relayOld lays out again by today's rules one edition of a day before
+// today laid out by older rules, the latest first: an edition kept as older
+// rules laid it out is drawn by today's, whose continuation pages may not
+// hold its stories' rest (the 2 December edition lost 114 paragraphs so). It
+// is laid out on the Star's own plans of its day, fetched first when they
+// are not here yet, and its photos made smaller. Each is tried once a run;
+// it tells whether there was one to try.
+func (d *DSEditions) relayOld(ctx context.Context, today string, tried map[string]bool) bool {
+	for _, date := range d.editions.Dates(366) {
+		if date >= today || tried[date] {
+			continue
+		}
+		ed, ok := d.editions.Get(date)
+		if !ok || ed.Layout >= domain.DSEditionLayout {
+			continue
+		}
+		tried[date] = true
+		day, err := time.ParseInLocation("2006-01-02", date, domain.Dhaka)
+		if err != nil {
+			return true
+		}
+		d.plans.Ensure(ctx, day)
+		n, err := d.Build(ctx, day)
+		if err != nil {
+			log.Printf("[ds] edition %s, laid out again (newer rules): %v", date, err)
+			return true
+		}
+		log.Printf("[ds] edition %s laid out again (newer rules): %d pages", date, n)
+		if d.images != nil {
+			if urls := d.photos(date); len(urls) > 0 {
+				d.images.Warm(urls)
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // dsOlderEach is how many of each desk's latest stories an edition may

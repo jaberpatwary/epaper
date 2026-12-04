@@ -27,8 +27,20 @@ with `EN_MIRROR`), as before.
 | 23:30 | the day's stories are read again, as the site has them last |
 | 00:00 | the last new stories are read and the edition is laid out |
 | when epbeta has the day's paper (small hours) | the edition is laid out again on the day's own page plans |
+| the e-paper started, after new layout rules | each edition of the days before laid out by older rules is laid out again by the new ones, the latest first, one a minute |
 
 A computer that was off at midnight makes the edition as soon as it is on.
+
+An edition is kept as its rules laid it out, but drawn by the e-paper's
+present code: one laid out by older rules can lose what today's
+continuation pages do not hold (the 2 December edition, laid out by the
+rules of 28 November, lost 114 paragraphs so). So, the rules changed
+(`DSEditionLayout` raised), the editions of the days before are laid out
+again too: each from its own day's stories, on its own day's page plans
+(fetched from epbeta first when they were missed), with the AI editor's
+choices it had (it is not asked again; a day it had none, it is), its
+photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
+28 November to 2 December 2026 were laid out again so on 4 December.
 
 ## How an edition is laid out
 
@@ -66,7 +78,11 @@ A computer that was off at midnight makes the edition as soon as it is on.
   boxes grown over the room the Star's page gave its advertisements: a news
   page holds some five times its plan's text). A desk takes as many pages
   as its stories fill, each page its stories until it is full; a last page
-  they would fill less than half of is joined to the page before. The
+  they would fill less than half of is joined to the page before, and so is
+  one whose boxes have no room for their text at all (a page the Star kept
+  for other pages' rest, its one story taken by its photo box). A page
+  gives a story it has no box for to a page with room, but keeps one at
+  least: no desk's page prints nothing (`joinLast`, `topUp`). The
   city's page, on a day Dhaka has too little for it, takes national stories
   of the day (those naming Dhaka's own places first). A box with room first
   gives its own story a larger photo and slightly larger type, then takes
@@ -196,7 +212,8 @@ also in the e-paper's menu).
 ## Checking an edition
 
 Each layout rule change bumps `DSEditionLayout` (epaper/backend/domain/dsedition.go),
-so the day's edition is laid out again by itself on the next start.
+so the day's edition is laid out again by itself on the next start, and
+then those of the days before.
 
 `go test ./... -run 'DS|DeskOf|HomeOrder'` (in `epaper/`) checks the rules: every
 story of the day once, every desk with a page, continuation pages present,

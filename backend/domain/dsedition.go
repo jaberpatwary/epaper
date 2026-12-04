@@ -9,8 +9,9 @@ import (
 )
 
 // dsEditionLayout is the version of these rules: an edition made by older
-// ones is laid out again.
-const DSEditionLayout = 20
+// ones is laid out again (the day's at once, those of the days before one a
+// minute: usecase relayOld).
+const DSEditionLayout = 21
 
 // dsEditionsTable keeps the Daily Star editions, apart from the editions of
 // the copy's own (or the hosted site's) e-paper.
@@ -357,9 +358,17 @@ func (b *dsBuilder) deskPages(desk, group string, plans []planRef, max int) []Ed
 			last.Stories = append(last.Stories, s.ID.String())
 		}
 	}
+	return b.joinLast(out)
+}
+
+// joinLast joins a desk's last page to the one before while its stories
+// would fill less than half of it, or its boxes have no room for their text
+// at all (a page the Star kept for other pages' rest, its one story taken by
+// its photo box: its text would go to another page, the page left empty).
+func (b *dsBuilder) joinLast(out []EditionPage) []EditionPage {
 	for n := len(out); n >= 2; n = len(out) {
 		f := b.measure(out[n-1])
-		if used := f.room - f.free + min(f.spare, f.free); f.room == 0 || used*2 >= f.room {
+		if used := f.room - f.free + min(f.spare, f.free); f.room > 0 && used*2 >= f.room {
 			break
 		}
 		out[n-2].Stories = append(out[n-2].Stories, out[n-1].Stories...)
@@ -571,10 +580,11 @@ func (b *dsBuilder) topUp(pages []EditionPage, fits []dsFit, chars map[string]in
 		}
 		for gap(i) > need(i) {
 			// A story another news page has no box for, and no room left
-			// for either: that page loses no room it would fill.
+			// for either: that page loses no room it would fill, and keeps a
+			// story at least (it is no page of its desk with nothing on it).
 			from, id := -1, ""
 			for j := range pages {
-				if j == i || !news(pages[j]) || !dsShares(p.Desk, pages[j].Desk) {
+				if j == i || !news(pages[j]) || !dsShares(p.Desk, pages[j].Desk) || len(pages[j].Stories) <= 1 {
 					continue
 				}
 				for _, x := range fits[j].spares {
