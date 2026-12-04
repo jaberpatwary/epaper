@@ -79,16 +79,42 @@ func Mount(r *gin.Engine, viewer *usecase.Viewer, accounts *usecase.Accounts, im
 	r.POST("/epaper/fav/:id", s.favPost)
 	r.GET("/epaper/editor", s.editorNotes) // the AI night editor's notes, this computer only
 	r.GET("/epaper/img", s.images.Serve)   // the e-paper's photos, made smaller
+	r.GET("/epaper/photo", s.photo)        // a story's photo to save ("Dload Image")
 	r.NoRoute(s.notFound)                  // the e-paper has the whole server to itself
 	return nil
 }
 
+// render draws a page of the e-paper: with HomeURL, where its menu's "Home"
+// goes, unless the page says.
 func (s *site) render(c *gin.Context, code int, name string, data map[string]any) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	if _, ok := data["HomeURL"]; !ok {
+		data["HomeURL"] = s.homeURL()
+	}
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(code)
 	if err := s.tpl.ExecuteTemplate(c.Writer, name, data); err != nil {
 		log.Printf("[epaper] %s: %v", name, err)
 	}
+}
+
+// homeURL is where "Home" goes: The Daily Star's own site for the Daily Star
+// edition; for a copy's own edition, the news portal its stories are from.
+func (s *site) homeURL() string {
+	if s.viewer.DS() {
+		return domain.DSSite + "/"
+	}
+	return "/en/"
+}
+
+// photo is a story's photo for the reader to save ("Dload Image").
+func (s *site) photo(c *gin.Context) {
+	if !s.allowed(c, false) {
+		return
+	}
+	s.images.Download(c)
 }
 
 func (s *site) notFound(c *gin.Context) {
@@ -111,7 +137,39 @@ func (s *site) epaperHome(c *gin.Context) {
 		s.render(c, http.StatusOK, "en_epaper.html", s.withReader(c, map[string]any{"NoEdition": true, "View": 1, "Page": 1}))
 		return
 	}
-	c.Redirect(http.StatusFound, epaperURL(ed.Date, 1, 2))
+	to := epaperURL(ed.Date, 1, 2)
+	// Today's edition not there yet (its midnight's laying out not done, the
+	// computer off at midnight): the latest, which says so.
+	if today := time.Now().In(domain.Dhaka).Format("2006-01-02"); ed.Date < today {
+		to += "&asked=" + today
+	}
+	c.Redirect(http.StatusFound, to)
+}
+
+// askedFor is what an edition shown in the place of one asked for that is
+// not there (asked, the day's date) says: the day asked for; whether it is
+// today, a day to come, or one before the first edition; its address once it
+// is there. Nothing, when the day asked for has its edition or one before it.
+func (s *site) askedFor(asked, shown string, view int) map[string]any {
+	day, err := time.ParseInLocation("2006-01-02", asked, domain.Dhaka)
+	if err != nil {
+		return nil
+	}
+	if asked = day.Format("2006-01-02"); asked == shown {
+		return nil
+	}
+	today := time.Now().In(domain.Dhaka).Format("2006-01-02")
+	out := map[string]any{"Asked": day, "AskedToday": asked == today, "AskedLater": asked > today}
+	ed, _, err := s.viewer.For(asked)
+	switch {
+	case err != nil:
+		out["AskedEarlier"] = true
+	case asked < shown:
+		return nil
+	case ed.Date == asked:
+		out["AskedURL"] = epaperURL(asked, 1, view)
+	}
+	return out
 }
 
 // withReader adds the reader signed in (and the form token, to sign out)
@@ -136,11 +194,17 @@ func (s *site) epaper(c *gin.Context) {
 	}
 	ed, pages, err := s.viewer.For(date)
 	if err != nil {
+		// A day before the first edition: the first, which says so.
+		if dates := s.viewer.Dates(366); date != "" && len(dates) > 0 {
+			c.Redirect(http.StatusFound, epaperURL(domain.Last(dates), 1, 2)+"&asked="+date)
+			return
+		}
 		s.render(c, http.StatusOK, "en_epaper.html", s.withReader(c, map[string]any{"NoEdition": true, "View": 1, "Page": 1}))
 		return
 	}
 	if date != "" && ed.Date != date {
-		c.Redirect(http.StatusFound, epaperURL(ed.Date, 1, 2))
+		// (The latest before it, which says the one asked for is not there.)
+		c.Redirect(http.StatusFound, epaperURL(ed.Date, 1, 2)+"&asked="+date)
 		return
 	}
 	pg, _ := strconv.Atoi(c.DefaultQuery("pgid", "1"))
@@ -155,13 +219,17 @@ func (s *site) epaper(c *gin.Context) {
 	drawn, groups, main, ids := s.viewer.Draw(ed.Date, pages)
 	dates := s.viewer.Dates(366)
 	day, _ := time.ParseInLocation("2006-01-02", ed.Date, domain.Dhaka)
-	s.render(c, http.StatusOK, "en_epaper.html", s.withReader(c, map[string]any{
+	data := map[string]any{
 		"Date": ed.Date, "Day": day, "Pages": drawn, "Groups": groups, "Page": pg, "View": view, "Dates": dates,
 		"PrevDate": domain.Neighbour(dates, ed.Date, 1), "NextDate": domain.Neighbour(dates, ed.Date, -1),
 		"MinDate": domain.Last(dates), "MaxDate": domain.First(dates), "AID": c.Query("aid"),
 		"Ticker": s.viewer.Ticker(), "BanglaDate": domain.BanglaDate(day), "PageCount": main,
 		"InDesign": onThisComputer(c.Request), "DS": s.viewer.DS(), "Favs": s.accounts.FavouriteIDs(s.reader(c), ids),
-	}))
+	}
+	for k, v := range s.askedFor(c.Query("asked"), ed.Date, view) {
+		data[k] = v
+	}
+	s.render(c, http.StatusOK, "en_epaper.html", s.withReader(c, data))
 }
 
 // onThisComputer tells whether the page was asked for by a browser on the

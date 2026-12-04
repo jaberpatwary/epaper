@@ -939,3 +939,27 @@ func TestFrontBoxesUnderTheTeasers(t *testing.T) {
 		t.Errorf("%d boxes with a story, want 3", n)
 	}
 }
+
+// A story is on the page that prints it, not on IN PICTURES, which shows its
+// photo (and may come before it): its favourite and Most Popular open there,
+// and Most Popular lists it once.
+func TestStoryPageNotThePhotoPage(t *testing.T) {
+	pages := []EditionPage{
+		{No: 1, Name: "FRONT", Stories: []string{"a"}},
+		{No: 2, Name: "IN PICTURES", Layout: DSPhotosKey, Stories: []string{"b", "c"}},
+		{No: 3, Name: "SPORT", Stories: []string{"b"}},
+		{No: 4, Name: "BIZFRONT", Group: "Business", Stories: []string{"d"}},
+	}
+	if no, label, ok := StoryPage(pages, "b"); !ok || no != 3 || label != "3: SPORT" {
+		t.Errorf("b on %d %q", no, label)
+	}
+	if no, label, ok := StoryPage(pages, "c"); !ok || no != 2 || label != "2: IN PICTURES" {
+		t.Errorf("c (only on the photo page) on %d %q", no, label)
+	}
+	if no, label, _ := StoryPage(pages, "d"); no != 4 || label != "Business 1: BIZFRONT" {
+		t.Errorf("d on %d %q", no, label)
+	}
+	if got := strings.Join(StoriesOnce(pages), ","); got != "a,b,d,c" {
+		t.Errorf("each once: %s", got)
+	}
+}

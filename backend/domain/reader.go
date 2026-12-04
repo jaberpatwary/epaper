@@ -30,28 +30,57 @@ func (Favourite) TableName() string { return "en_reader_favs" }
 const MaxFavourites = 1000
 
 // storyPage is the page of an edition a story begins on: its number, and
-// its name as the page list gives it.
+// its name as the page list gives it. The Daily Star edition's IN PICTURES
+// page shows the photos of stories other pages print: a story is on its own
+// page, that one only when no other page prints it.
 func StoryPage(pages []EditionPage, id string) (int, string, bool) {
-	g, gno := "-", 0
-	for _, p := range pages {
-		if p.Group != g {
-			g, gno = p.Group, 0
-		}
-		gno++
-		for _, list := range [][]string{p.Stories, p.Fillers} {
-			for _, sid := range list {
-				if sid != id {
-					continue
+	for _, photos := range []bool{false, true} {
+		g, gno := "-", 0
+		for _, p := range pages {
+			if p.Group != g {
+				g, gno = p.Group, 0
+			}
+			gno++
+			if (p.Layout == DSPhotosKey) != photos {
+				continue
+			}
+			for _, list := range [][]string{p.Stories, p.Fillers} {
+				for _, sid := range list {
+					if sid != id {
+						continue
+					}
+					label := fmt.Sprintf("%d: %s", gno, strings.ToUpper(PageName(p.Name)))
+					if p.Group != "" {
+						label = p.Group + " " + label
+					}
+					return p.No, label, true
 				}
-				label := fmt.Sprintf("%d: %s", gno, strings.ToUpper(PageName(p.Name)))
-				if p.Group != "" {
-					label = p.Group + " " + label
-				}
-				return p.No, label, true
 			}
 		}
 	}
 	return 0, "", false
+}
+
+// StoriesOnce are an edition's stories, each once, in the order of the
+// pages they are printed on (StoryPage: not the IN PICTURES page that shows
+// a photo of theirs).
+func StoriesOnce(pages []EditionPage) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, photos := range []bool{false, true} {
+		for _, p := range pages {
+			if (p.Layout == DSPhotosKey) != photos {
+				continue
+			}
+			for _, id := range p.Stories {
+				if !seen[id] {
+					seen[id] = true
+					out = append(out, id)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Reader is a reader's account.

@@ -81,11 +81,17 @@
       });
       popBody.innerHTML = '';
       popBody.appendChild(box);
+      popShare(false);
       pop.hidden = false;
     }).catch(function () { toast('Could not load the list'); });
   });
   on(pop, 'click', function (e) { if (e.target === pop || e.target.closest('[data-pop-close]')) closePop(); });
   function closePop() { pop.hidden = true; stopListening(); }
+  // (The pop-up's share button is a story's: hidden over anything else.)
+  function popShare(v) { var b = pop && pop.querySelector('[data-share="pop"]'); if (b) b.hidden = !v; }
+
+  // The line saying the edition asked for is not there (yet) closes.
+  on($('[data-notice-close]'), 'click', function () { $('[data-notice]').hidden = true; });
 
   // Read aloud with the browser's own voice.
   var speaking = false;
@@ -1384,6 +1390,7 @@
     state.story = id || null;
     stopListening();
     favShow();
+    dloadShow();
     showSel(id);
     if (!id) { clipBody.innerHTML = ''; return; }
     drawClip();
@@ -1408,15 +1415,34 @@
     $$('.ep-read').forEach(function (b) { b.style.setProperty('--fs', state.fs + 'px'); });
   });
   on($('[data-fullview]'), 'click', function () { if (state.story) open(state.story); });
-  on($('[data-download]'), 'click', function () {
+  // Dload Image: the story's photo saved, as the site has it, named by the
+  // day and the story ("DailyStar_2026-12-04_hats-off-to-business-
+  // champions.jpg"). The site's photos come through this server (/epaper/
+  // photo), so the browser saves them, not opens them; another's opens.
+  // A story with no photo has the button greyed.
+  var dlBtn = $('[data-download]');
+  var SITE_PHOTO = /^https?:\/\/((www|images|tds-images)\.)?thedailystar\.net\//i;
+  function dloadShow() {
+    if (!dlBtn) return;
+    var t = state.story && tpl(state.story);
+    var has = !!(t && t.dataset.img);
+    dlBtn.disabled = !has;
+    dlBtn.title = has ? 'Dload Image: the story\'s photo' : 'This story has no photo';
+  }
+  function slug(s) { return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, ''); }
+  on(dlBtn, 'click', function () {
     var t = state.story && tpl(state.story);
     var src = t && t.dataset.img;
     if (!src) { toast('This story has no photo'); return; }
     var a = document.createElement('a');
-    a.href = src;
-    a.download = '';
-    a.target = '_blank';
-    a.rel = 'noopener';
+    if (SITE_PHOTO.test(src)) {
+      a.href = '/epaper/photo?u=' + encodeURIComponent(src) + '&name=' + encodeURIComponent('DailyStar_' + (EP.date || '') + '_' + slug(t.dataset.title));
+      a.download = '';
+    } else {
+      a.href = src;
+      a.target = '_blank';
+      a.rel = 'noopener';
+    }
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1483,11 +1509,14 @@
   on($('[data-clip-next]'), 'click', function () { stepStory(1); });
   on($('[data-clip-prev]'), 'click', function () { stepStory(-1); });
 
-  // Full view: the story over the page.
+  // Full view: the story over the page (its own share button by the ×).
+  var popStory = null;
   function open(id) {
     if (!tpl(id)) return;
     popBody.innerHTML = '';
     popBody.appendChild(storyBox(id));
+    popStory = id;
+    popShare(true);
     pop.hidden = false;
     pop.querySelector('.ep-pop-box').scrollTop = 0;
   }
@@ -1928,6 +1957,7 @@
       '<p>Ask IT to set it up if it is not on your computer.</p>';
     popBody.innerHTML = '';
     popBody.appendChild(box);
+    popShare(false);
     pop.hidden = false;
   }
   // InDesign takes about ten seconds to open: the bridge is asked to open it
@@ -2054,22 +2084,38 @@
     runSearch();
   });
 
-  // Share the page or the story.
-  var sharebox = $('[data-sharebox]'), shareLink = '';
-  function link(withStory) {
+  // Share the page or a story: a story of the Daily Star's by its address on
+  // the site, which anyone opens; the page (and another's story) by this
+  // e-paper's address, which, the e-paper opened on this computer or its own
+  // network, opens only there: the box says so. On a phone a story goes to
+  // the phone's own sharing.
+  var sharebox = $('[data-sharebox]'), shareLink = '', shareNote = $('[data-share-note]');
+  function link(id) {
+    var t = id && tpl(id);
+    if (t && t.dataset.url) return t.dataset.url;
     var u = new URL(window.location.href);
     u.hash = '';
-    if (withStory && state.story) u.searchParams.set('aid', state.story);
+    u.searchParams.delete('asked');
+    if (id) u.searchParams.set('aid', id);
     else u.searchParams.delete('aid');
     return u.toString();
+  }
+  function localOnly(href) {
+    var h = new URL(href, window.location.href).hostname.replace(/^\[|\]$/g, '');
+    return h === 'localhost' || h === '::1' || /\.local$/.test(h) || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
   }
   $$('[data-share]').forEach(function (b) {
     b.addEventListener('click', function (e) {
       e.stopPropagation();
-      var story = b.dataset.share === 'story';
-      shareLink = link(story);
-      var t = story && state.story && tpl(state.story);
+      var kind = b.dataset.share, id = kind === 'pop' ? popStory : kind === 'story' ? state.story : null;
+      shareLink = link(id);
+      var t = id && tpl(id);
       var title = t ? t.dataset.title : document.title;
+      if (id && !wide() && navigator.share && !localOnly(shareLink)) {
+        navigator.share({ title: title, url: shareLink }).catch(function () {});
+        return;
+      }
+      if (shareNote) shareNote.hidden = !localOnly(shareLink);
       var u = encodeURIComponent(shareLink), tt = encodeURIComponent(title);
       var to = {
         facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + u,

@@ -75,7 +75,7 @@ go run ./backend/cmd/epaperuser -login <name> -password <password>
 | `GOOGLE_*`, `FACEBOOK_*`, `SMTP_*` | "Login with Google/Facebook", the email for a forgotten password |
 | `GEMINI_*`, `GROQ_*`, `N8N_GROQ_MODEL`, `N8N_CHECK_MODEL`, `COHERE_*`, `CLOUDFLARE_*` | the AI night editor's models |
 | `IMAGE_STORAGE_DIR` | its photos, made smaller (under `epaper/` there) |
-| `PORTAL_URL` | where its "Home" link goes (the portal, `http://localhost:8082`) |
+| `PORTAL_URL` | where `/en` links go (the portal, `http://localhost:8082`): a copy's own edition's "Home"; the Daily Star edition's "Home" is thedailystar.net |
 
 `docker compose` and `go run` here both read `.env` (`.env.example` lists
 every setting).

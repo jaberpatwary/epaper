@@ -3,7 +3,6 @@ package usecase
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"sort"
 	"strconv"
@@ -194,26 +193,15 @@ type PopularItem struct {
 }
 
 // Popular is a day's ten most opened stories (then the order they were
-// printed in, while few have been read).
+// printed in, while few have been read): each once, on the page it is
+// printed on (not IN PICTURES, which shows its photo), with its photo small.
 func (v *Viewer) Popular(date string) []PopularItem {
 	out := []PopularItem{}
 	ed, pages, err := v.editions.For(date)
 	if err != nil {
 		return out
 	}
-	var order []string
-	pageOf := map[string]domain.DrawnPage{}
-	g, gno := "-", 0
-	for _, p := range pages {
-		if p.Group != g {
-			g, gno = p.Group, 0
-		}
-		gno++
-		for _, id := range p.Stories {
-			order = append(order, id)
-			pageOf[id] = domain.DrawnPage{No: p.No, GNo: gno, Name: domain.PageName(p.Name), Group: p.Group}
-		}
-	}
+	order := domain.StoriesOnce(pages)
 	count := map[string]int{}
 	for _, r := range v.reads.ForDate(ed.Date) {
 		count[r.ArticleID] = r.Count
@@ -228,12 +216,12 @@ func (v *Viewer) Popular(date string) []PopularItem {
 		if !ok {
 			continue
 		}
-		p := pageOf[id]
-		label := fmt.Sprintf("%d: %s", p.GNo, strings.ToUpper(p.Name))
-		if p.Group != "" {
-			label = p.Group + " " + label
+		no, label, _ := domain.StoryPage(pages, id)
+		img := a.ImageURL
+		if img != "" {
+			img = domain.EPImg(img, 300)
 		}
-		out = append(out, PopularItem{ID: id, Title: a.Title, Image: a.ImageURL, Page: label, No: p.No, Reads: count[id]})
+		out = append(out, PopularItem{ID: id, Title: a.Title, Image: img, Page: label, No: no, Reads: count[id]})
 	}
 	return out
 }

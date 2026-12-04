@@ -16,7 +16,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,6 +98,57 @@ func (e *EPImages) Serve(c *gin.Context) {
 		}
 	}
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.File(p)
+}
+
+// photoTypes are the photos a story's "Dload Image" hands out, by their
+// type, with the ending their file is given.
+var photoTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif"}
+
+// fileName keeps of a name only what any computer takes in a file's name.
+var fileName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// Download is /epaper/photo: a story's photo as the site has it, sent to be
+// saved, not shown (the story's "Dload Image"), named name (its letters,
+// digits, - and _): in any format, also one not made smaller here (WebP);
+// should the site not give it, the copy made here, 1000 wide.
+func (e *EPImages) Download(c *gin.Context) {
+	u := c.Query("u")
+	if !domain.EPImgHost(u) {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	name := strings.Trim(fileName.ReplaceAllString(c.Query("name"), "-"), "-")
+	if name == "" {
+		name = "DailyStar-photo"
+	}
+	if len(name) > 120 {
+		name = name[:120]
+	}
+	attach := func(ext string) {
+		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s%s"`, name, ext))
+		c.Header("Cache-Control", "private, max-age=3600")
+	}
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, u, nil)
+	if err == nil {
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "image/avif,image/webp,image/jpeg,image/png,image/*;q=0.8")
+		if res, err := e.client.Do(req); err == nil {
+			defer res.Body.Close()
+			ct := strings.ToLower(strings.TrimSpace(strings.Split(res.Header.Get("Content-Type"), ";")[0]))
+			if ext, ok := photoTypes[ct]; ok && res.StatusCode == http.StatusOK && res.ContentLength <= 25<<20 {
+				attach(ext)
+				c.DataFromReader(http.StatusOK, res.ContentLength, ct, io.LimitReader(res.Body, 25<<20), nil)
+				return
+			}
+		}
+	}
+	p := e.path(u, epImgWidths[0])
+	if _, err := os.Stat(p); err != nil {
+		c.Status(http.StatusBadGateway)
+		return
+	}
+	attach(".jpg")
 	c.File(p)
 }
 

@@ -122,6 +122,35 @@ A computer that was off at midnight makes the edition as soon as it is on.
   story opened over the page has the screen's width, its text ragged right
   (justified in so narrow a column, its words stood far apart).
 
+## Links and buttons
+
+- **Home** (the menu) and "Read today's news" go to thedailystar.net.
+- **Sharing.** A story is shared by its address on thedailystar.net, which
+  anyone opens (Facebook, Twitter, WhatsApp, Copy link; on a phone, the
+  phone's own sharing). A story opened over the page has its share button
+  by the ×. A page is shared by this e-paper's address: opened on this
+  computer (or its own network), that link opens only here, and the share
+  box says so.
+- **Most Popular Article** lists a story once, on the page that prints it:
+  the IN PICTURES page shows the photos of stories other pages print, and
+  was taken for theirs (the same story listed twice, opening on IN
+  PICTURES). Favourites and search take a story's page the same way
+  (`StoryPage`, `StoriesOnce` in reader.go; `storyTemplates` in
+  handler/funcs.go). The list counts the opening of stories in browsers on
+  this computer: no one else reads this e-paper.
+- **Dload Image** saves the story's photo as the site has it, in any
+  format, named by the day and the story
+  (`DailyStar_2026-12-04_hats-off-to-business-champions.jpg`): it comes
+  through this server (`/epaper/photo`; the copy made here when the site
+  does not give it), so the browser saves it and opens no tab. A story
+  with no photo has the button greyed.
+- **An edition not there.** `/epaper` opens the latest edition; when today's
+  is not there yet (its midnight's laying out not done, the computer off at
+  midnight), a line under the breaking news says so. An edition asked for
+  by its date that is not there opens the one before it (the first, for a
+  day before it), which says so; once the edition asked for is out, the
+  line links to it.
+
 ## The AI night editor
 
 When the edition is laid out, an AI editor (the e-paper's AI gateway,

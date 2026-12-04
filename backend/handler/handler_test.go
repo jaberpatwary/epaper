@@ -345,3 +345,59 @@ func TestErrorPageDraws(t *testing.T) {
 		t.Errorf("404 page: %s", out)
 	}
 }
+
+// The e-paper's stories in full are each once, with the page that prints
+// them (not IN PICTURES, which shows a photo of theirs); a story of the
+// Daily Star's carries its address on the site, which its share button
+// gives. Home goes to the site; an edition shown in the place of one not
+// there (yet) says so, and links to it once it is.
+func TestStoriesOnceHomeAndNotice(t *testing.T) {
+	a := domain.Article{ID: uuid.New(), Title: "A", FromDS: true, SourceURL: "https://www.thedailystar.net/news/a-1"}
+	b := domain.Article{ID: uuid.New(), Title: "B", FromDS: true, SourceURL: "https://www.thedailystar.net/sports/b-2"}
+	got := storyTemplates([]domain.DrawnPage{
+		{No: 1, Stories: []domain.Article{a}},
+		{No: 2, Key: domain.DSPhotosKey, Stories: []domain.Article{b, a}},
+		{No: 3, Stories: []domain.Article{b}},
+	})
+	if len(got) != 2 || got[0].Story.ID != a.ID || got[0].Page != 1 || got[1].Story.ID != b.ID || got[1].Page != 3 {
+		t.Errorf("stories in full: %+v", got)
+	}
+	all := sampleStories()
+	pages := domain.LayoutEdition(all, tuesday)
+	byID := map[string]domain.Article{}
+	for _, x := range all {
+		byID[x.ID.String()] = x
+	}
+	drawn, groups, main := domain.DrawPages("2026-11-17", pages, byID)
+	drawn[0].Stories = append(drawn[0].Stories, a)
+	data := map[string]any{"Date": "2026-11-17", "Day": tuesday, "Pages": drawn, "Groups": groups, "Page": 1, "View": 2,
+		"Dates": []string{"2026-11-17"}, "BanglaDate": domain.BanglaDate(tuesday), "PageCount": main, "Ticker": all[:3],
+		"HomeURL": "https://www.thedailystar.net/", "Asked": tuesday.AddDate(0, 0, 1), "AskedToday": true}
+	out := draw(t, "en_epaper.html", data)
+	for _, want := range []string{`href="https://www.thedailystar.net/" target="_blank" rel="noopener">Home</a>`,
+		`data-url="https://www.thedailystar.net/news/a-1"`, `data-share="pop"`, "data-share-note",
+		"Today's edition (<b>Wednesday, 18 November</b>) is not ready yet. Here is the latest, of <b>Tuesday, 17 November</b>."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("e-paper lacks %q", want)
+		}
+	}
+	if n := strings.Count(out, `id="st-`+a.ID.String()+`"`); n != 1 {
+		t.Errorf("story a in full %d times", n)
+	}
+	data["AskedURL"] = "/epaper/DhakaEdition?eid=1&edate=18%2F11%2F2026&pgid=1&view=2"
+	if out := draw(t, "en_epaper.html", data); !strings.Contains(out, "is out now") || !strings.Contains(out, ">Read it</a>") {
+		t.Error("the edition asked for, out now, is not linked")
+	}
+	delete(data, "AskedURL")
+	data["Asked"], data["AskedToday"], data["AskedEarlier"] = tuesday.AddDate(0, 0, -3), false, true
+	if out := draw(t, "en_epaper.html", data); !strings.Contains(out, "There is no edition of <b>Saturday, 14 November 2026</b>: the e-paper begins with that of <b>Tuesday, 17 November 2026</b>, here.") {
+		t.Error("a day before the first edition is not said so")
+	}
+	delete(data, "Asked")
+	if out := draw(t, "en_epaper.html", data); strings.Contains(out, "ep-notice") {
+		t.Error("a notice with no edition asked for")
+	}
+	if out := draw(t, "en_epaper.html", map[string]any{"NoEdition": true, "View": 1, "Page": 1, "HomeURL": "https://www.thedailystar.net/"}); !strings.Contains(out, `<a href="https://www.thedailystar.net/">Read today's news</a>`) {
+		t.Error("no edition yet: today's news is not the site's")
+	}
+}

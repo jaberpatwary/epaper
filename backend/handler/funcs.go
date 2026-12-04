@@ -41,6 +41,8 @@ func funcs() template.FuncMap {
 		"bizTeaser":    domain.BizTeaser,
 
 		"storiesAndFillers": storiesAndFillers,
+		"storyTemplates":    storyTemplates,
+		"external":          func(u string) bool { return strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") },
 		"epImg":             domain.EPImg,
 		"textOnly":          textOnly,
 		"smallPhotos":       smallPhotos,
@@ -62,4 +64,33 @@ func initial(name string) string {
 // storiesAndFillers are a page's stories and the older ones it may print.
 func storiesAndFillers(p domain.DrawnPage) []domain.Article {
 	return append(append([]domain.Article(nil), p.Stories...), p.Fillers...)
+}
+
+// pagedStory is a story with the page it is printed on.
+type pagedStory struct {
+	Page  int
+	Story domain.Article
+}
+
+// storyTemplates are an edition's stories each once, with the page each is
+// printed on, for the stories in full the page keeps (one per story: its
+// search, its page). The Daily Star edition's IN PICTURES page shows the
+// photos of stories other pages print: theirs is that other page.
+func storyTemplates(pages []domain.DrawnPage) []pagedStory {
+	seen := map[string]bool{}
+	var out []pagedStory
+	for _, photos := range []bool{false, true} {
+		for _, p := range pages {
+			if (p.Key == domain.DSPhotosKey) != photos {
+				continue
+			}
+			for _, a := range storiesAndFillers(p) {
+				if id := a.ID.String(); !seen[id] {
+					seen[id] = true
+					out = append(out, pagedStory{Page: p.No, Story: a})
+				}
+			}
+		}
+	}
+	return out
 }

@@ -7,7 +7,7 @@
   <title>Daily Star ePaper, English News Paper, Today Newspaper, Online News Epaper</title>
   <meta name="description" content="Daily Star ePaper: English Newspaper provide all latest news from Bangladesh. Current headlines, breaking news on business, sports, world and entertainment with exclusive Opinions and Editorials.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&family=Fira+Sans+Extra+Condensed:wght@600;700&family=Tinos:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Roboto+Serif:opsz,wdth,wght@8..144,75..100,400..700&display=swap">
-  <link rel="stylesheet" href="/epaper/static/epaper.css?v=59">
+  <link rel="stylesheet" href="/epaper/static/epaper.css?v=60">
 </head>
 <body class="ep{{ if eq .View 2 }} ep-clipview{{ end }}">
 
@@ -22,7 +22,7 @@
   {{ if .NoEdition }}
   <main class="ep-empty">
     <p>The first edition is being prepared. A new edition is published every night after 12:00 am, from the day's news.</p>
-    <a href="/en/">Read today's news</a>
+    <a href="{{ or .HomeURL "/en/" }}">Read today's news</a>
   </main>
   {{ else }}
 
@@ -112,6 +112,15 @@
     </div></div>
   </div>
 
+  {{/* An edition asked for that is not there (yet), today's above all: the
+       latest before it is shown, and says so; once it is there, a link. */}}
+  {{ with .Asked }}
+  <div class="ep-notice" data-notice role="status">
+    <p>{{ if $.AskedURL }}The edition of <b>{{ .Format "Monday, 2 January" }}</b> is out now. <a href="{{ $.AskedURL }}">Read it</a>{{ else if $.AskedEarlier }}There is no edition of <b>{{ .Format "Monday, 2 January 2006" }}</b>: the e-paper begins with that of <b>{{ $.Day.Format "Monday, 2 January 2006" }}</b>, here.{{ else if $.AskedToday }}Today's edition (<b>{{ .Format "Monday, 2 January" }}</b>) is not ready yet. Here is the latest, of <b>{{ $.Day.Format "Monday, 2 January" }}</b>.{{ else if $.AskedLater }}The edition of <b>{{ .Format "Monday, 2 January" }}</b> is not out yet. Here is the latest, of <b>{{ $.Day.Format "Monday, 2 January" }}</b>.{{ else }}There is no edition of <b>{{ .Format "Monday, 2 January 2006" }}</b>. Here is the one before it, of <b>{{ $.Day.Format "Monday, 2 January" }}</b>.{{ end }}</p>
+    <button type="button" data-notice-close aria-label="Close">×</button>
+  </div>
+  {{ end }}
+
   <div class="ep-body">
     {{/* Pages: the Dhaka Edition, then each supplement, folded like an accordion */}}
     <aside class="ep-side" data-side aria-label="Pages">
@@ -162,9 +171,11 @@
   {{ template "ep_footer" }}
   <button type="button" class="ep-totop" data-totop title="Click to return on the top page " aria-label="Back to top" hidden><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
 
-  {{/* The stories in full, for the story beside the page and the full view. */}}
-  {{ range .Pages }}{{ $pg := . }}{{ range (storiesAndFillers .) }}
-  <template id="st-{{ .ID }}" data-page="{{ $pg.No }}" data-img="{{ .ImageURL }}" data-title="{{ .Title }}">
+  {{/* The stories in full, for the story beside the page and the full view:
+       each once, with the page it is printed on and, a story of the Daily
+       Star's, its address on the site (shared: anyone opens it). */}}
+  {{ range (storyTemplates .Pages) }}{{ $pg := .Page }}{{ with .Story }}
+  <template id="st-{{ .ID }}" data-page="{{ $pg }}" data-img="{{ .ImageURL }}" data-title="{{ .Title }}"{{ if .FromDS }} data-url="{{ .SourceURL }}"{{ end }}>
     {{ if .Kicker }}<p class="ep-kicker">{{ .Kicker }}</p>{{ end }}
     <h2{{ if gt (len .Title) 70 }} class="ep-head-s"{{ else if gt (len .Title) 45 }} class="ep-head-m"{{ end }}>{{ .Title }}</h2>
     {{ if .Rewritten }}{{ if .Summary }}<p class="ep-intro{{ if gt (len .Summary) 70 }} ep-intro-long{{ end }}">{{ .Summary }}</p>{{ end }}{{ end }}
@@ -179,6 +190,7 @@
   <div class="ep-pop" data-pop hidden>
     <div class="ep-pop-box" role="dialog" aria-modal="true" aria-label="Story">
       <button type="button" class="ep-pop-close" data-pop-close aria-label="Close">×</button>
+      <button type="button" class="ep-share-dot ep-pop-share" data-share="pop" title="Share Options Article" aria-label="Share this story" hidden><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="17" cy="6" r="2.4"/><circle cx="17" cy="18" r="2.4"/><path d="M8.2 11l6.6-3.8M8.2 13l6.6 3.8"/></svg></button>
       <div class="ep-pop-body" data-pop-body></div>
     </div>
   </div>
@@ -187,13 +199,16 @@
     <a data-share-to="x" target="_blank" rel="noopener" title="Twitter"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg>Twitter</a>
     <a data-share-to="whatsapp" target="_blank" rel="noopener" title="WhatsApp"><svg viewBox="0 0 24 24"><path d="M4 20l1.3-4A8 8 0 1 1 8 18.8z"/></svg>WhatsApp</a>
     <button type="button" data-copy title="Copy link"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy link</button>
+    {{/* A page's link, the e-paper opened on this computer (or its own
+         network): no one else can open it. */}}
+    <p class="ep-share-note" data-share-note hidden>This e-paper runs on this computer: this link opens only here. A story's own share button gives its link on thedailystar.net, which anyone opens.</p>
   </div>
   <div class="ep-toast" data-toast></div>
   {{ template "ep_account" . }}
   <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
        laidKey): raised only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=66" data-layout="60"></script>
+  <script src="/epaper/static/epaper.js?v=67" data-layout="60"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>
@@ -209,7 +224,7 @@
     <button type="button" data-nav-close aria-label="Close">×</button>
   </div>
   <ul>
-    <li><a href="/en/">Home</a></li>
+    {{ $home := or .HomeURL "/en/" }}<li><a href="{{ $home }}"{{ if external $home }} target="_blank" rel="noopener"{{ end }}>Home</a></li>
     <li><a href="#" data-popular>MOST POPULAR ARTICLE</a></li>
     <li><a href="https://www.thedailystar.net/contact-us/" target="_blank" rel="noopener">CONTACT US</a></li>
     <li><a href="/epaper/faq">FAQs</a></li>
