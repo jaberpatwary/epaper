@@ -7,7 +7,7 @@
   <title>Daily Star ePaper, English News Paper, Today Newspaper, Online News Epaper</title>
   <meta name="description" content="Daily Star ePaper: English Newspaper provide all latest news from Bangladesh. Current headlines, breaking news on business, sports, world and entertainment with exclusive Opinions and Editorials.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&family=Fira+Sans+Extra+Condensed:wght@600;700&family=Tinos:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Roboto+Serif:opsz,wdth,wght@8..144,75..100,400..700&display=swap">
-  <link rel="stylesheet" href="/epaper/static/epaper.css?v=58">
+  <link rel="stylesheet" href="/epaper/static/epaper.css?v=59">
 </head>
 <body class="ep{{ if eq .View 2 }} ep-clipview{{ end }}">
 
@@ -35,7 +35,7 @@
     <a class="ep-tb ep-home" href="/epaper">Home</a>
     <span class="ep-sep"></span>
     <label class="ep-tb ep-date" title="Choose a date">
-      <span>{{ .Day.Format "January 2, 2006" }}</span>
+      <span class="ep-date-long">{{ .Day.Format "January 2, 2006" }}</span><span class="ep-date-short">{{ .Day.Format "Jan 2, 2006" }}</span>
       <svg class="ep-blue" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>
       <input type="date" data-date value="{{ .Date }}" min="{{ .MinDate }}" max="{{ .MaxDate }}" aria-label="Edition date">
     </label>
@@ -75,12 +75,14 @@
     {{ end }}
 
     <div class="ep-right">
-      <div class="ep-search">
+      {{/* On a phone only the magnifier shows: a tap opens the search
+           under the tool bar. */}}
+      <div class="ep-search" data-search-box>
         <input type="search" data-search placeholder="Search" aria-label="Search this edition">
-        <svg class="ep-blue" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+        <button type="button" class="ep-search-btn ep-blue" data-search-btn title="Search" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
         <div class="ep-results" data-results hidden></div>
       </div>
-      <button type="button" class="ep-ico" data-full title="Fullscreen View" aria-label="Fullscreen View">
+      <button type="button" class="ep-ico" data-fullscreen title="Fullscreen View" aria-label="Fullscreen View">
         <svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
       </button>
       <button type="button" class="ep-ico ep-view{{ if eq .View 2 }} on{{ end }}" data-view="2" title="Page and Article View" aria-label="Page and Article View">
@@ -130,6 +132,15 @@
       <button type="button" class="ep-arrow ep-arrow-right" data-next aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
       <button type="button" class="ep-share-dot ep-page-share" data-share="page" title="Share Options Page" aria-label="Share this page"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="17" cy="6" r="2.4"/><circle cx="17" cy="18" r="2.4"/><path d="M8.2 11l6.6-3.8M8.2 13l6.6 3.8"/></svg></button>
     </main>
+
+    {{/* The page larger or smaller: − and +, between them how large it is
+         (a click fits it to the screen again). Larger than the screen, the
+         page is moved by dragging it, or by scrolling. */}}
+    <div class="ep-zoom" data-zoom-box role="group" aria-label="Zoom">
+      <button type="button" data-zoom="-1" title="Smaller (−)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button type="button" data-zoom="0" class="ep-zoom-at" title="Fit the page to the screen (0)" aria-label="Fit the page to the screen"><span data-zoom-at>100%</span></button>
+      <button type="button" data-zoom="1" title="Larger (+)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+    </div>
 
     {{/* The story beside the page (view=2) */}}
     <section class="ep-clip" data-clip aria-label="Story">
@@ -182,7 +193,7 @@
   <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
        laidKey): raised only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=65" data-layout="60"></script>
+  <script src="/epaper/static/epaper.js?v=66" data-layout="60"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>
@@ -205,6 +216,15 @@
     {{ if .Reader }}<li><a href="/epaper/profile">MY ACCOUNT</a></li>{{ else }}<li><a href="/epaper/login">SIGN IN</a></li>{{ end }}
     {{ if and .DS .InDesign }}<li><a href="/epaper/editor">AI EDITOR'S NOTES</a></li>{{ end }}
   </ul>
+  {{ with .Groups }}
+  {{/* On a phone the tool bar keeps the date, the pages, search and the
+       reader; the edition's other tools are here. */}}
+  <ul class="ep-nav-phone">
+    {{ range . }}<li><a href="#" data-goto-group="{{ (index .Pages 0).No }}">{{ upper .Label }}</a></li>{{ end }}
+    <li><a href="#" data-print>DOWNLOAD PDF</a></li>
+    <li><a href="#" data-fullscreen>FULL SCREEN</a></li>
+  </ul>
+  {{ end }}
   {{ with .Reader }}
   <div class="ep-nav-acc">
     <p class="ep-nav-who" title="{{ .Email }}">{{ if .Name }}{{ .Name }}{{ else }}{{ .Email }}{{ end }}</p>
@@ -281,7 +301,7 @@
     <img class="np-mast-logo" src="/epaper/static/logo.svg" alt="The Daily Star">
     <span class="np-edition">SECOND EDITION</span>
     <p class="np-dateline"><span>REGD. NO. DA 781</span><span>{{ volNo .Day }}</span><span>{{ upper .BD }}</span><span class="np-url">www.thedailystar.net</span><span>{{ hijri .Day }}</span><span>{{ pagesLine .All }}</span></p>
-    {{ with teasers .All }}<nav class="np-teasers">{{ range . }}<a class="np-teaser" href="#" data-goto-page="{{ .No }}"><b>{{ .Code }}</b><span>{{ upper .Title }}</span></a>{{ end }}</nav>{{ end }}
+    {{ with teasers .All }}<nav class="np-teasers">{{ range . }}<a class="np-teaser" href="#" data-goto-page="{{ .No }}" data-goto-story="{{ .ID }}"><b>{{ .Code }}</b><span>{{ upper .Title }}</span></a>{{ end }}</nav>{{ end }}
   </header>
   {{ else if lt $p.W 900 }}
   <header class="np-tabfolio"><span class="np-tab-no">{{ printf "%02d" $p.GNo }}</span> <span class="np-tab-name">{{ if eq $p.Group "Lifestyle" }}<b>LIFE</b><i>Style</i>{{ else }}{{ $p.Group }}{{ end }}</span><span class="np-tab-date">{{ paperDate .Day }}, {{ upper .BD }}</span></header>
@@ -291,7 +311,7 @@
     <span class="np-biz-date">DHAKA {{ paperDate .Day }}, {{ upper .BD }}<br><span>starbusiness@thedailystar.net</span></span>
     <span class="np-biz-name">Business</span>
   </header>
-  {{ with bizTeaser .All }}<a class="np-bizteaser" href="#" data-goto-page="{{ .No }}"><span class="np-bt-img"><img src="{{ .Image }}" alt="" loading="lazy" onerror="this.remove()"><b>{{ .Code }}</b></span><span class="np-bt-head">{{ upper .Title }}</span></a>{{ end }}
+  {{ with bizTeaser .All }}<a class="np-bizteaser" href="#" data-goto-page="{{ .No }}" data-goto-story="{{ .ID }}"><span class="np-bt-img"><img src="{{ .Image }}" alt="" loading="lazy" onerror="this.remove()"><b>{{ .Code }}</b></span><span class="np-bt-head">{{ upper .Title }}</span></a>{{ end }}
   {{ else if eq $p.Group "Business" }}
   <header class="np-bizfolio">
     <span class="np-biz-no"><b>B</b>{{ $p.GNo }}</span>

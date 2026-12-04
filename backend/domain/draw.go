@@ -52,6 +52,9 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 			d.Title = p.Title
 		}
 		d.Boxes, d.Spares = fillBoxes(lp, d.Stories)
+		if d.No == 1 && d.Group == "" {
+			d.underTeasers()
+		}
 		drawn = append(drawn, d)
 	}
 	// A story that goes on: its rest is set in the jump box the Star's plan
@@ -162,6 +165,43 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 		dsContinue(drawn)
 	}
 	return drawn, groups, main
+}
+
+// underTeasers starts the front page's boxes under its masthead and the strip
+// of teasers below it ("B1 | NO CONCESSIONS …", to 235), a gutter apart, as
+// the boxes stretched up stop there. A day the paper printed no strip there,
+// its plan has boxes higher up, which would hide the strip: such a box is cut
+// at its top, with its pictures; one left too small for a story gives its
+// story to the page's spares.
+func (d *DrawnPage) underTeasers() {
+	top := frontStoriesTop + 8
+	for i := range d.Boxes {
+		b := &d.Boxes[i]
+		dy := top - b.Y
+		if dy <= 0 || b.Kind == "mast" {
+			continue
+		}
+		b.Y, b.H = top, b.H-dy
+		var pics [][4]int
+		for _, q := range b.Pics {
+			q[1] -= dy
+			if q[1] < 0 {
+				q[3], q[1] = q[3]+q[1], 0
+			}
+			if q[3] > 20 {
+				pics = append(pics, q)
+			}
+		}
+		b.Pics = pics
+		if b.H < 60 && b.Has {
+			b.Has = false
+			if b.Kind == "brief" {
+				d.Spares = append(d.Spares, b.Briefs...)
+			} else {
+				d.Spares = append(d.Spares, b.Story)
+			}
+		}
+	}
 }
 
 // dsContinue ties every story box of a group's pages (and its IN BRIEF

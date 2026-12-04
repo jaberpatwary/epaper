@@ -9,7 +9,10 @@
   function $(s) { return document.querySelector(s); }
   function $$(s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); }
   function on(el, ev, fn) { if (el) el.addEventListener(ev, fn); }
-  function wide() { return window.innerWidth > 860; }
+  // A screen wider than a phone's, as the style sheet tells it (a phone's
+  // innerWidth can still be 980 while the page first loads).
+  var phoneMQ = window.matchMedia ? window.matchMedia('(max-width: 860px)') : null;
+  function wide() { return phoneMQ ? !phoneMQ.matches : window.innerWidth > 860; }
   function toast(msg) {
     var t = $('[data-toast]');
     if (!t) return;
@@ -1212,9 +1215,52 @@
   function tpl(id) { return document.getElementById('st-' + id); }
   function pageEl(n) { return pages[n - 1]; }
 
+  // The page larger than fitted (− and + by the page, or the keys + - 0):
+  // steps of its fitted size, to the paper's text (9.2) at some 24 pixels at
+  // most. Larger than its column, it is moved by dragging or scrolling.
+  var ZOOMS = [1, 1.5, 2, 3, 4, 6], ZOOM_MAX = 2.6;
+  state.zoom = 1;
+  state.fit = 1;
+  var zoomBox = $('[data-zoom-box]');
+  var epBody = $('.ep-body'), drawnW = -1; // (the room across the page was last drawn for)
+  function zoomSteps() {
+    var fit = state.fit || 1, cap = Math.max(1, ZOOM_MAX / fit);
+    var s = ZOOMS.filter(function (z) { return z <= cap + 1e-6; });
+    if (cap > s[s.length - 1] * 1.15) s.push(cap); // (the largest, at the cap)
+    return s;
+  }
+  function zoomBy(d) {
+    if (state.all) return;
+    var s = zoomSteps(), i = 0;
+    s.forEach(function (z, j) { if (z <= state.zoom + 1e-6) i = j; });
+    var to = d === 0 ? 1 : d > 0 ? s[Math.min(s.length - 1, i + 1)] : (s[i] < state.zoom - 1e-6 ? s[i] : s[Math.max(0, i - 1)]);
+    if (Math.abs(to - state.zoom) > 1e-6) zoomTo(to);
+  }
+  // The point of the page in the middle of what the window shows of it stays
+  // there.
+  function zoomTo(z) {
+    var p = pageEl(state.page), w = dims(p).w;
+    var pr = p.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    var bars = $('.ep-ticker'), top = Math.max(0, bars ? bars.getBoundingClientRect().bottom : 0);
+    var k0 = pr.width / w;
+    var x0 = Math.max(pr.left, sr.left, 0), x1 = Math.min(pr.right, sr.right, window.innerWidth);
+    var y0 = Math.max(pr.top, top), y1 = Math.min(pr.bottom, window.innerHeight);
+    var cx = x1 > x0 ? (x0 + x1) / 2 : pr.left, cy = y1 > y0 ? (y0 + y1) / 2 : Math.max(pr.top, top);
+    var px = (cx - pr.left) / k0, py = (cy - pr.top) / k0;
+    state.zoom = z;
+    draw();
+    var r = p.getBoundingClientRect(), k1 = r.width / w;
+    stage.scrollLeft += r.left + px * k1 - cx;
+    window.scrollTo(0, Math.max(0, window.pageYOffset + r.top + py * k1 - cy));
+  }
+  $$('[data-zoom]').forEach(function (b) {
+    b.addEventListener('click', function () { zoomBy(+b.dataset.zoom); });
+  });
+
   // Fit the page to the screen: the whole page in view, the story beside it.
   function draw() {
     var shown = state.all ? pages.map(function (p) { return +p.dataset.page; }) : [state.page];
+    if (epBody) drawnW = epBody.clientWidth;
     var availH = stage.clientHeight - 28;
     var cur = dims(pageEl(state.page)), W = cur.w;
     var scale;
@@ -1231,6 +1277,22 @@
       stage.style.width = col + 'px';
     } else {
       scale = Math.min(1, (stage.clientWidth - 80) / W);
+    }
+    // Zoomed: larger than fitted.
+    if (!state.all) {
+      state.fit = scale;
+      var steps = zoomSteps();
+      state.zoom = Math.min(state.zoom, steps[steps.length - 1]);
+      scale *= state.zoom;
+    }
+    var zoomed = !state.all && state.zoom > 1;
+    body.classList.toggle('ep-zoomed', zoomed);
+    if (zoomBox) {
+      zoomBox.hidden = state.all;
+      zoomBox.querySelector('[data-zoom-at]').textContent = Math.round(state.zoom * 100) + '%';
+      zoomBox.querySelector('[data-zoom="-1"]').disabled = !zoomed;
+      zoomBox.querySelector('[data-zoom="0"]').disabled = !zoomed;
+      zoomBox.querySelector('[data-zoom="1"]').disabled = state.zoom >= zoomSteps().slice(-1)[0] - 1e-6;
     }
     pages.forEach(function (p) {
       var show = shown.indexOf(+p.dataset.page) >= 0, d = dims(p);
@@ -1256,6 +1318,7 @@
     $('[data-next]').style.left = (sr.right - 22) + 'px';
     $('[data-clip-prev]').style.left = (cr.left + 4) + 'px';
     $('[data-clip-next]').style.left = (cr.right - 40) + 'px';
+    if (zoomBox) zoomBox.style.left = (Math.max(0, sr.left) + 12) + 'px'; // (at the foot of the page's column)
   }
   // A page list keeps its page in view by scrolling itself, not the window.
   function showThumb(t) {
@@ -1284,7 +1347,9 @@
   }
 
   function go(n, story, opened) {
+    var from = state.page;
     state.page = Math.max(1, Math.min(pages.length, n));
+    if (state.page !== from) stage.scrollLeft = 0; // (a page larger than its column: from its left)
     if (state.all) setAll(false);
     // The page list opens the Dhaka Edition or the supplement this page is in.
     var g = pageEl(state.page).dataset.group || '';
@@ -1427,6 +1492,53 @@
     pop.querySelector('.ep-pop-box').scrollTop = 0;
   }
 
+  // A place on a page shown: brought into the window (across too, the page
+  // being larger than it) and lit for a moment.
+  function showPlace(el) {
+    var r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    var bars = $('.ep-ticker');
+    var top = Math.max(bars ? bars.getBoundingClientRect().bottom : 0, 0) + 24;
+    if (r.top < top || r.bottom > window.innerHeight - 20) window.scrollTo(0, Math.max(0, window.pageYOffset + r.top - Math.max(top, window.innerHeight * 0.22)));
+    if (r.left < sr.left || r.right > sr.right) stage.scrollLeft += r.left - sr.left - 24;
+    el.classList.remove('np-flash');
+    void el.offsetWidth; // (the light again, on a second click)
+    el.classList.add('np-flash');
+    clearTimeout(el._flash);
+    el._flash = setTimeout(function () { el.classList.remove('np-flash'); }, 1800);
+  }
+  // "SEE PAGE 23 COL 4" turns to the page the story goes on in, at its rest;
+  // "FROM PAGE 5" over the rest, back to where the story began. Answers
+  // whether it was such a line.
+  function jump(el) {
+    var see = el.closest('.np-see'), from = !see && el.closest('.np-from');
+    if (!see && !from) return false;
+    var key = '', target = null, id = '';
+    if (see) {
+      var b = see.closest('.np-box');
+      key = b ? b.dataset.jump || '' : '';
+      if (key) target = stage.querySelector('.np-flowhead[data-key="' + key + '"]') || stage.querySelector('.np-box.np-k-jump[data-jump="' + key + '"]');
+      id = see.dataset.sid || (target && target.dataset.story) || (b && b.dataset.story) || '';
+    } else {
+      var h = from.closest('.np-flowhead, .np-box.np-k-jump');
+      key = h ? h.dataset.key || h.dataset.jump || '' : '';
+      var src = key ? $$('.np-box[data-jump="' + key + '"]', stage).filter(function (x) { return !x.classList.contains('np-k-jump'); })[0] : null;
+      if (src) {
+        var s2 = src.querySelector('.np-see:not([hidden])');
+        target = src;
+        id = (s2 && s2.dataset.sid) || src.dataset.story || '';
+      }
+    }
+    if (!key) return false;
+    if (!target) {
+      if (!setting) return false; // (no rest: the story opens)
+      toast('The pages are still being set: a moment, please.');
+      return true;
+    }
+    go(+target.closest('.np-page').dataset.page, id || undefined);
+    showPlace(target);
+    return true;
+  }
+
   // Clicking a story: beside the page in Page and Article View, else over it.
   stage.addEventListener('click', function (e) {
     if (state.all) {
@@ -1434,9 +1546,17 @@
       if (p) go(+p.dataset.page);
       return;
     }
-    // A teaser turns to its page.
+    // A teaser turns to its page, its story chosen.
     var t = e.target.closest('[data-goto-page]');
-    if (t) { e.preventDefault(); go(+t.dataset.gotoPage); return; }
+    if (t) {
+      e.preventDefault();
+      var tid = t.dataset.gotoStory || '';
+      go(+t.dataset.gotoPage, tid || undefined);
+      var tb = tid && pageEl(state.page).querySelector('.np-box[data-story="' + tid + '"]');
+      if (tb) showPlace(tb);
+      return;
+    }
+    if (jump(e.target)) { e.preventDefault(); return; }
     // (The story of the line clicked: in a box of several stories, its own.)
     var s = e.target.closest('[data-sid], [data-story]');
     if (!s) return;
@@ -1471,9 +1591,15 @@
     $('[data-allpages]').classList.toggle('on', v);
   }
   on($('[data-allpages]'), 'click', function () { setAll(!state.all); draw(); stage.scrollTop = 0; });
-  on($('[data-full]'), 'click', function () {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () { toast('Full screen is not available here'); });
+  // (The tool bar's buttons, and on a phone the menu's: it closes.)
+  $$('[data-fullscreen]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      openNav(false);
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () { toast('Full screen is not available here'); });
+      else toast('Full screen is not available here');
+    });
   });
   document.addEventListener('fullscreenchange', function () { setTimeout(draw, 100); });
 
@@ -1490,11 +1616,14 @@
   var edMenu = $('[data-edition-menu]');
   on($('[data-edition-btn]'), 'click', function (e) { e.stopPropagation(); edMenu.hidden = !edMenu.hidden; });
   $$('[data-goto-group]').forEach(function (a) {
-    a.addEventListener('click', function (e) { e.preventDefault(); edMenu.hidden = true; go(+a.dataset.gotoGroup); });
+    a.addEventListener('click', function (e) { e.preventDefault(); edMenu.hidden = true; openNav(false); go(+a.dataset.gotoGroup); });
   });
 
   // PDF: every page through the browser's print dialog ("Save as PDF").
-  on($('[data-print]'), 'click', function () {
+  $$('[data-print]').forEach(function (b) { b.addEventListener('click', printAll); });
+  function printAll(e) {
+    e.preventDefault();
+    openNav(false);
     if (setting) { toast('The pages are still being set: a moment, please.'); return; }
     var imgs = $$('.ep-pages img');
     imgs.forEach(function (i) { i.loading = 'eager'; });
@@ -1503,7 +1632,7 @@
     });
     toast('Preparing the edition …');
     Promise.race([Promise.all(wait), new Promise(function (r) { setTimeout(r, 4000); })]).then(function () { window.print(); });
-  });
+  }
 
   // InDesign: the page as drawn here (every frame's place and size, its text
   // and type, the photos and rules, in page pixels) goes to the InDesign
@@ -1898,7 +2027,7 @@
       var pe = pageEl(s.page);
       small.textContent = (pe.dataset.group ? pe.dataset.group + ' ' : '') + 'Page ' + pe.dataset.gno + ': ' + pe.dataset.name;
       b.appendChild(small);
-      b.addEventListener('click', function () { results.hidden = true; go(s.page, s.id, true); });
+      b.addEventListener('click', function () { results.hidden = true; searchOpen(false); go(s.page, s.id, true); });
       results.appendChild(b);
     });
     results.hidden = false;
@@ -1906,7 +2035,23 @@
   on(search, 'input', runSearch);
   on(search, 'keydown', function (e) {
     if (e.key === 'Enter') { var b = results.querySelector('button'); if (b) b.click(); }
-    if (e.key === 'Escape') { results.hidden = true; search.blur(); }
+    if (e.key === 'Escape') { results.hidden = true; search.blur(); searchOpen(false); }
+  });
+  // The magnifier: on a screen to 1000 wide (a phone, a tablet), where the
+  // tool bar shows no search box, it opens the search under the tool bar
+  // (and shuts it); else it searches.
+  var searchBox = $('[data-search-box]');
+  function searchOpen(v) {
+    if (!searchBox) return;
+    searchBox.classList.toggle('open', v);
+    if (!v) results.hidden = true;
+  }
+  on($('[data-search-btn]'), 'click', function () {
+    var folded = window.innerWidth <= 1000;
+    if (folded && !searchBox.classList.contains('open')) { searchOpen(true); search.focus(); return; }
+    if (folded && !search.value.trim()) { searchOpen(false); return; }
+    search.focus();
+    runSearch();
   });
 
   // Share the page or the story.
@@ -1947,7 +2092,7 @@
   document.addEventListener('click', function (e) {
     if (!e.target.closest('[data-sharebox]')) sharebox.hidden = true;
     if (!e.target.closest('.ep-edition')) edMenu.hidden = true;
-    if (!e.target.closest('.ep-search')) results.hidden = true;
+    if (!e.target.closest('.ep-search')) { results.hidden = true; if (!search.value.trim()) searchOpen(false); }
   });
 
   // Breaking news runs at a steady speed whatever its length.
@@ -1961,6 +2106,12 @@
     if (!nav.hidden) { if (e.key === 'Escape') openNav(false); return; }
     if (acc && !acc.hidden) { if (e.key === 'Escape') openAcc(false); return; }
     if (e.key === 'Escape') { sharebox.hidden = true; if (state.all) { setAll(false); draw(); } }
+    // The page larger, smaller, fitted (not the browser's own zoom, with Ctrl).
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1); }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(-1); }
+      if (e.key === '0') { e.preventDefault(); zoomBy(0); }
+    }
     if (e.key === 'ArrowRight' || e.key === 'PageDown') go(state.page + 1);
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(state.page - 1);
     if (e.key === 'ArrowDown' && state.view === 2) { e.preventDefault(); stepStory(1); }
@@ -1969,17 +2120,60 @@
     if (e.key === 'End') go(pages.length);
   });
 
-  // Swipe on phones.
-  var x0 = null;
-  stage.addEventListener('touchstart', function (e) { if (e.touches.length === 1) x0 = e.touches[0].clientX; }, { passive: true });
+  // Swipe on phones: across, to the next or the last page; not while the
+  // page is larger than the screen (zoomed here, or by two fingers), where a
+  // swipe moves it.
+  var x0 = null, y0 = 0;
+  function zoomedIn() { return body.classList.contains('ep-zoomed') || !!(window.visualViewport && window.visualViewport.scale > 1.01); }
+  stage.addEventListener('touchstart', function (e) {
+    x0 = e.touches.length === 1 && !zoomedIn() ? e.touches[0].clientX : null;
+    if (x0 !== null) y0 = e.touches[0].clientY;
+  }, { passive: true });
+  stage.addEventListener('touchmove', function (e) { if (e.touches.length > 1) x0 = null; }, { passive: true });
   stage.addEventListener('touchend', function (e) {
     if (x0 === null) return;
-    var dx = e.changedTouches[0].clientX - x0;
-    if (Math.abs(dx) > 60) go(state.page + (dx < 0 ? 1 : -1));
+    var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(state.page + (dx < 0 ? 1 : -1));
     x0 = null;
   });
 
+  // Dragging the page larger than its column moves it (a mouse; a finger
+  // scrolls it): a drag is not a click on a story.
+  var drag = null, dragged = false;
+  stage.addEventListener('mousedown', function (e) {
+    dragged = false;
+    if (e.button !== 0 || state.all || !body.classList.contains('ep-zoomed') || !e.target.closest('.np-page')) return;
+    if (e.target.closest('a, button, input, select')) return;
+    drag = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: window.pageYOffset, moved: false };
+    e.preventDefault(); // (no text chosen while dragging)
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 6) return;
+    if (!drag.moved) { drag.moved = true; body.classList.add('ep-dragging'); light(''); }
+    stage.scrollLeft = drag.l - dx;
+    window.scrollTo(0, drag.t - dy);
+  });
+  window.addEventListener('mouseup', function () {
+    if (!drag) return;
+    dragged = drag.moved;
+    drag = null;
+    body.classList.remove('ep-dragging');
+  });
+  stage.addEventListener('click', function (e) {
+    if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); }
+  }, true);
+
   window.addEventListener('resize', draw);
+  // Drawn again when the room across changes without the window's size: a
+  // scroll bar come or gone, a phone's viewport settled after the first
+  // drawing.
+  if (window.ResizeObserver && epBody) {
+    new ResizeObserver(function () {
+      if (Math.abs(epBody.clientWidth - drawnW) > 1) draw();
+    }).observe(epBody);
+  }
 
   // Each story's own part of the pages: every line, headline and photo of
   // a box's columns marked with the story it is of (data-sid). A box that

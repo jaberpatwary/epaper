@@ -97,6 +97,31 @@ A computer that was off at midnight makes the edition as soon as it is on.
   line is marked with its story (`data-sid`, epaper.js `markStories`): the
   pointer lights that story's parts only, and a click opens that story.
 
+## Reading the pages
+
+- **Teasers.** Under the front page's masthead four teasers point inside,
+  as the paper's do: the Business front's lead (B1), then the leads of the
+  City, International and Sport pages ("P4 | ENSURE PUNISHMENT FOR
+  EXTORTIONISTS"). A click opens that page with the story chosen. The front
+  page's stories start under the strip, also on a day the Star's plan has
+  its boxes higher up (`FrontTeasers` in print.go, `underTeasers` in
+  draw.go).
+- **Larger and smaller.** − and + at the foot of the page's column (or the
+  keys −, + and 0) set the page larger in steps of its fitted size (150%,
+  200%, 300% …), to the paper's text at some 24 pixels; the middle button
+  shows the size and fits the page again. A page larger than its column is
+  moved by dragging it (a drag opens no story), by scrolling, or on a phone
+  with a finger: there a swipe turns no page while the page is larger.
+- **SEE PAGE.** A click on "SEE PAGE 23 COL 4" turns to the page the story
+  goes on in and lights its rest for a moment; "FROM PAGE 5" over the rest
+  turns back to where the story began (epaper.js `jump`).
+- **On a phone** (to 860 wide) the tool bar keeps to the screen: the menu,
+  the date, the list of pages, the magnifier and the reader. The edition
+  (Dhaka Edition, Business …), PDF and full screen are in the menu (☰). To
+  1000 wide, search is the magnifier: a tap opens it under the tool bar. A
+  story opened over the page has the screen's width, its text ragged right
+  (justified in so narrow a column, its words stood far apart).
+
 ## The AI night editor
 
 When the edition is laid out, an AI editor (the e-paper's AI gateway,

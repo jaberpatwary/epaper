@@ -878,3 +878,64 @@ func TestPlans(t *testing.T) {
 		t.Error("planOf")
 	}
 }
+
+// The front page's strip points to four pages: the Business front's lead
+// (B1), then the leads of the City, International and Sport pages, in page
+// order; whether the pages are named as the English edition names them or as
+// the Star's plans do (the Daily Star edition: "CITY"). Each opens its story.
+func TestFrontTeasers(t *testing.T) {
+	lead := func(title string) []drawnBox {
+		return []drawnBox{{Kind: "story", Has: true, Story: Article{ID: uuid.New(), Title: title}}}
+	}
+	for _, names := range [][]string{
+		{"News", "City", "International", "Opinion", "Sport", "Back"},
+		{"NEWS", "CITY", "INTERNATIONAL", "OPINION", "SPORT", "BACK"},
+	} {
+		pages := []DrawnPage{{No: 1, GNo: 1, Name: "FRONT", Boxes: lead("Front lead")}}
+		for i, n := range names {
+			pages = append(pages, DrawnPage{No: i + 2, GNo: i + 2, Name: n, Boxes: lead(strings.ToLower(n) + " lead")})
+		}
+		pages = append(pages, DrawnPage{No: 9, GNo: 1, Name: "BIZFRONT", Group: "Business", Boxes: lead("business lead")})
+		var got []string
+		for _, x := range FrontTeasers(pages) {
+			got = append(got, x.Code+" "+x.Title)
+			if x.ID == "" {
+				t.Errorf("%s: no story", x.Code)
+			}
+		}
+		if s := strings.Join(got, " | "); s != "B1 business lead | P3 city lead | P4 international lead | P6 sport lead" {
+			t.Errorf("%s pages: teasers %s", names[0], s)
+		}
+	}
+}
+
+// The front page's stories start under its strip of teasers, though the
+// day's plan has boxes higher up (a day the paper printed no strip there):
+// such a box is cut at its top, and its picture with it.
+func TestFrontBoxesUnderTheTeasers(t *testing.T) {
+	a, b, c := story("news", "politics", 1, true), story("news", "politics", 2, true), story("news", "politics", 3, true)
+	plan := printPage{Title: "FRONT", W: 1008, H: 1548, Top: frontStoriesTop, Boxes: []printBox{
+		{X: 409, Y: 206, W: 563, H: 391, Kind: "story", Heads: 1, Pics: [][4]int{{409, 206, 563, 280}}},
+		{X: 36, Y: 206, W: 344, H: 391, Kind: "story", Heads: 1},
+		{X: 36, Y: 620, W: 936, H: 880, Kind: "story", Heads: 1},
+	}}
+	byID := map[string]Article{a.ID.String(): a, b.ID.String(): b, c.ID.String(): c}
+	pages := []EditionPage{{No: 1, Name: "Front", Layout: "x", Stories: []string{a.ID.String(), b.ID.String(), c.ID.String()}}}
+	drawn, _, _ := DrawPagesWith("2026-12-03", pages, byID, func(string) (printPage, bool) { return plan, true }, false)
+	n := 0
+	for _, x := range drawn[0].Boxes {
+		if !x.Has {
+			continue
+		}
+		n++
+		if x.Y < frontStoriesTop+8 {
+			t.Errorf("a box at %d, over the teasers", x.Y)
+		}
+		if len(x.Pics) > 0 && (x.Pics[0][1] != 0 || x.Pics[0][3] != 280-(frontStoriesTop+8-206)) {
+			t.Errorf("its picture %v, not cut with it", x.Pics[0])
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d boxes with a story, want 3", n)
+	}
+}

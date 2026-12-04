@@ -319,6 +319,10 @@ func boxOverlap(a, b *mkBox) float64 {
 	return w * h
 }
 
+// frontStoriesTop is where the front page's stories start: under its
+// masthead (to 196) and the strip of teasers under it (199 to 235).
+const frontStoriesTop = 236
+
 // pageTop is where a page's stories start: under the front page's masthead
 // and its teasers, else under the folio or nameplate.
 func pageTop(p printPage) int {
@@ -327,7 +331,7 @@ func pageTop(p printPage) int {
 	}
 	switch p.Title {
 	case "FRONT":
-		return 236
+		return frontStoriesTop
 	case "BIZFRONT":
 		return 190
 	case "BIZINNER", "BIZBACK", "BIZJACKET", "SUPPLEMENT":

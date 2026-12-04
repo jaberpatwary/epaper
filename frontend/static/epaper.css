@@ -37,7 +37,7 @@ body.ep-sticky .ep-logo-sm { display: inline-flex; }
 body.ep-sticky .ep-home { display: none; }
 .ep-ico { background: none; border: 0; padding: 0 9px; height: 100%; display: inline-flex; align-items: center; cursor: pointer; color: var(--blue); }
 .ep-ico:hover { background: #f2f6fd; }
-.ep-ico[data-full] { color: #222; }
+.ep-ico[data-fullscreen] { color: #222; }
 /* InDesign's own mark: "Id" in pink on plum. */
 .ep-indd-ico { display: inline-block; width: 22px; height: 20px; border-radius: 3px; background: #49021f; color: #ff3366; font: 700 12px/20px var(--ui); text-align: center; letter-spacing: -.02em; }
 .ep-indd.busy .ep-indd-ico { opacity: .45; }
@@ -62,6 +62,8 @@ body.ep-sticky .ep-home { display: none; }
 .ep-right { margin-left: auto; display: flex; align-items: center; height: 100%; }
 .ep-search { position: relative; display: flex; align-items: center; border-bottom: 1px solid #bbb; margin-right: 12px; }
 .ep-search input { border: 0; outline: 0; font: 15px var(--ui); padding: 5px 6px; width: 150px; background: transparent; }
+.ep-search-btn { display: inline-flex; align-items: center; border: 0; background: none; padding: 0; cursor: pointer; }
+.ep-date-short { display: none; }
 .ep-results { position: absolute; top: 34px; right: 0; width: 360px; max-height: 60vh; overflow-y: auto; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.18); z-index: 30; white-space: normal; }
 .ep-results[hidden] { display: none; }
 .ep-results button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #eee; background: #fff; padding: 9px 12px; cursor: pointer; font: 14px var(--ui); color: #222; }
@@ -105,9 +107,27 @@ body.ep-sticky .ep-faq { margin-top: 35px; }
 .ep-thumb-box .np-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; box-shadow: none; }
 .ep-thumb span { display: block; font-size: 12px; margin-top: 5px; text-transform: uppercase; }
 
-.ep-stage { flex: 1; min-width: 0; position: relative; background: var(--stage); display: flex; justify-content: center; align-items: flex-start; padding: 22px 0 24px; }
+.ep-stage { flex: 1; min-width: 0; position: relative; background: var(--stage); display: flex; justify-content: flex-start; align-items: flex-start; padding: 22px 0 24px; }
 .ep-clipview .ep-stage { flex: 0 0 auto; border-right: 1px solid var(--line); }
-.ep-pages { display: flex; gap: 10px; }
+/* (In the middle of its column; larger than it, from its left edge, so that
+   all of it can be scrolled to.) */
+.ep-pages { display: flex; gap: 10px; margin: 0 auto; }
+/* The page larger than fitted: its column scrolls across, and the page is
+   moved by dragging it. */
+body.ep-zoomed .ep-stage { overflow-x: auto; overscroll-behavior-x: contain; }
+body.ep-zoomed .np-page { cursor: grab; }
+body.ep-dragging, body.ep-dragging .np-page, body.ep-dragging .np-box { cursor: grabbing !important; }
+body.ep-dragging .np-box:hover { box-shadow: none; }
+/* − 100% +: at the foot of the page's column, held in the window. */
+.ep-zoom { position: fixed; bottom: 16px; left: 162px; z-index: 7; display: flex; align-items: stretch; height: 34px; background: #fff; border: 1px solid #c9d6ea; border-radius: 17px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); overflow: hidden; }
+.ep-zoom[hidden] { display: none; }
+.ep-zoom button { border: 0; background: none; padding: 0 10px; color: var(--blue); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: 600 13px var(--ui); }
+.ep-zoom button svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.ep-zoom button:hover:not([disabled]) { background: #f2f6fd; }
+.ep-zoom button[disabled] { color: #b8c4d6; cursor: default; }
+.ep-zoom .ep-zoom-at { min-width: 52px; border-left: 1px solid #e1e8f3; border-right: 1px solid #e1e8f3; color: #333; }
+.ep-zoom .ep-zoom-at[disabled] { color: #555; }
+.ep-allpages .ep-zoom { display: none; }
 .ep-scale { flex: none; position: relative; }
 /* The arrows stay at one height in the window while the page scrolls. */
 .ep-arrow { position: fixed; top: 42vh; width: 22px; height: 36px; border: 0; background: var(--blue-btn); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; z-index: 5; }
@@ -118,7 +138,7 @@ body.ep-sticky .ep-faq { margin-top: 35px; }
 .ep-ico.on { background: #e8f0fd; }
 .ep-share-dot { position: absolute; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 6; padding: 0; }
 .ep-share-dot svg { width: 17px; height: 17px; fill: #fff; stroke: #fff; stroke-width: 1.4; }
-.ep-page-share { top: 14px; right: -2px; }
+.ep-page-share { top: 14px; right: 4px; } /* (inside its column: none of it past the window's edge) */
 
 /* The story beside the page */
 .ep-clip { display: none; flex: 1; min-width: 0; position: relative; flex-direction: column; background: #fff; }
@@ -303,6 +323,12 @@ body.ep-sticky .ep-clip-tools { top: 70px; }
 .np-col p.np-sub { font-weight: 700; text-indent: 0; }
 .np-col p.np-bold { font-weight: 700; }
 .np-see { position: absolute; font: 700 6.6px/9.8px var(--body); text-align: right; text-transform: uppercase; letter-spacing: .02em; }
+/* "SEE PAGE 23 COL 4" turns to the story's rest, "FROM PAGE 5" back to its
+   start (epaper.js jump); the place turned to is lit for a moment. */
+.np-see, .np-from { cursor: pointer; }
+.np-see:hover, .np-from:hover { color: #1f6bb5; text-decoration: underline; }
+.np-flash { animation: np-flash 1.8s ease-out; }
+@keyframes np-flash { 0%, 45% { box-shadow: inset 0 0 0 3000px rgba(26, 115, 232, .26); } 100% { box-shadow: inset 0 0 0 3000px rgba(26, 115, 232, 0); } }
 .np-pic { position: absolute; margin: 0; }
 .np-pic img { width: 100%; height: calc(100% - 10px); object-fit: cover; display: block; }
 .np-pic figcaption { font: 700 5.8px/10px var(--body); text-align: right; letter-spacing: .02em; }
@@ -371,6 +397,8 @@ body:not(.ep-set) .np-box .np-head { visibility: hidden; }
 .ep-nav ul { list-style: none; margin: 0; padding: 0; }
 .ep-nav li a { display: block; padding: 13px 18px; border-bottom: 1px solid #eee; color: #222; text-decoration: none; font: 500 14px var(--ui); letter-spacing: .02em; }
 .ep-nav li a:hover { background: #f2f6fd; color: var(--blue); }
+/* On a phone: the edition's tools the tool bar has no room for. */
+.ep-nav-phone { display: none; }
 /* The reader signed in (the e-paper's sign-in panel, readers.go). */
 .ep-nav-acc { margin-top: auto; padding: 14px 18px 18px; border-top: 1px solid var(--line); font: 13px var(--ui); color: #333; }
 .ep-nav-who { margin: 0 0 3px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -452,14 +480,67 @@ body:not(.ep-set) .np-box .np-head { visibility: hidden; }
 .ep-faq summary { cursor: pointer; font: 600 16px var(--ui); color: #1f4e8c; }
 .ep-faq p { font: 15px/1.6 var(--ui); color: #333; margin: 10px 0 2px; }
 
+/* A small laptop, a tablet across (861 to 1180 wide): the tool bar keeps to
+   the screen, the reader's name left to their panel, search narrower. */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .ep-user-name { display: none; }
+  .ep-search input { width: 100px; }
+  .ep-tb { padding: 0 10px; }
+  .ep-ico { padding: 0 7px; }
+}
+@media (min-width: 861px) and (max-width: 1000px) {
+  .ep-home, body.ep-sticky .ep-logo-sm { display: none !important; }
+  .ep-home + .ep-sep { display: none; }
+  .ep-date-long { display: none; }
+  .ep-date-short { display: inline; }
+  .ep-pagesel select { min-width: 0; }
+}
+/* To 1000 wide, search is the magnifier only: a tap opens it across the
+   screen under the tool bar (epaper.js searchOpen). */
+@media (max-width: 1000px) {
+  .ep-search { position: static; border: 0; margin: 0; }
+  .ep-search-btn { height: 35px; padding: 0 8px; }
+  .ep-search input { display: none; }
+  .ep-search.open input { display: block; position: absolute; left: 0; right: 0; top: 100%; width: 100%; height: 44px; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--line); box-shadow: 0 4px 10px rgba(0, 0, 0, .12); font-size: 16px; z-index: 2; }
+  .ep-search.open .ep-search-btn { background: #e8f0fd; }
+  .ep-results { top: calc(100% + 44px); left: 0; right: 0; width: auto; max-height: 70vh; }
+}
+
 /* Phones: the page full width, the pages in a strip, no story column */
 @media (max-width: 860px) {
   .ep-logo img { width: 220px; }
   .ep-motto { margin-left: 26px; font-size: 12px; }
-  .ep-toolbar { overflow-x: auto; }
-  .ep-search input { width: 90px; }
+  /* The tool bar in the screen's width: the menu, the date, the pages, the
+     magnifier and the reader; the edition, PDF and full screen are in the
+     menu (☰). */
+  .ep-toolbar { padding: 0 2px; }
+  .ep-toolbar > .ep-sep, .ep-home, body.ep-sticky .ep-logo-sm, .ep-toolbar .ep-edition, .ep-toolbar [data-print], .ep-toolbar [data-indd], .ep-toolbar [data-fullscreen] { display: none !important; }
+  .ep-tb { padding: 0 7px; gap: 6px; font-size: 14px; }
+  .ep-ico[data-menu] { padding: 0 8px 0 6px; }
+  .ep-date-long { display: none; }
+  .ep-date-short { display: inline; }
+  .ep-date svg { width: 20px; height: 20px; }
+  /* (The list of pages takes the room the others leave, as wide as its
+     longest page's name at most: the tool bar never runs off the screen.) */
+  .ep-pagesel { min-width: 64px; flex: 0 1 170px; }
+  .ep-pagesel select { width: 100%; min-width: 0; font-size: 14px; text-overflow: ellipsis; }
+  .ep-ico[data-menu], .ep-date, .ep-right { flex: none; }
+  .ep-user { margin-left: 0; padding: 0 6px 0 8px; }
+  .ep-nav-phone { display: block; border-top: 6px solid #f1f1f1; }
+  .ep-ticker-label { min-width: 0; font-size: 13px; padding: 0 10px; }
+  .ep-ticker-run a { font-size: 15px; }
   [data-view], [data-allpages] { display: none !important; }
   .ep-user-name { display: none; }
+  .ep-zoom { bottom: 12px; }
+  /* No story beside the page here: the one chosen is not tinted on it. */
+  .ep-clipview .np-box.sel, .ep-clipview .np-bitem.sel, .ep-clipview .np-multi .np-sel { box-shadow: none; }
+  /* A story over the page: the screen's width for its text, set ragged
+     right (justified in a column this narrow, a bold first paragraph above
+     all, the words stand far apart). */
+  .ep-pop { padding: 8px; }
+  .ep-pop-box { padding: 26px 18px 22px; max-height: calc(100vh - 16px); }
+  .ep-pop-close { top: 2px; right: 6px; }
+  .ep-read .ep-cols { text-align: left; }
   .ep-body { flex-direction: column-reverse; }
   .ep-side { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; }
   .ep-group, .ep-group:not(.open) .ep-thumbs { display: flex; }
@@ -477,7 +558,7 @@ body:not(.ep-set) .np-box .np-head { visibility: hidden; }
 @media print {
   @page { size: A3 portrait; margin: 0; }
   body.ep { display: block; }
-  .ep-mast, .ep-toolbar, .ep-ticker, .ep-side, .ep-clip, .ep-arrow, .ep-share-dot, .ep-pop, .ep-sharebox, .ep-toast, .ep-foot, .ep-nav, .ep-nav-shade, .ep-cookies, .ep-acc, .ep-acc-shade { display: none !important; }
+  .ep-mast, .ep-toolbar, .ep-ticker, .ep-side, .ep-clip, .ep-arrow, .ep-share-dot, .ep-pop, .ep-sharebox, .ep-toast, .ep-foot, .ep-nav, .ep-nav-shade, .ep-cookies, .ep-acc, .ep-acc-shade, .ep-zoom, .ep-totop { display: none !important; }
   .ep-stage { display: block; padding: 0; overflow: visible; border: 0; }
   .ep-pages { display: block; }
   .ep-scale { display: block !important; width: auto !important; height: auto !important; }

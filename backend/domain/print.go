@@ -683,6 +683,7 @@ type teaser struct {
 	Title string
 	No    int
 	Image string
+	ID    string // the story's: the teaser opens its page with the story chosen
 }
 
 // leadOf is a page's main story: its biggest story box's.
@@ -697,32 +698,34 @@ func leadOf(p DrawnPage) (Article, bool) {
 
 // frontTeasers are the strip's four: the Business front's lead (B1), then
 // the leads of the inner pages readers turn to most, in page order (P3, P5,
-// P11 …).
+// P11 …). (The pages by their names, as the English edition writes them,
+// "City", or the Star's plans, "CITY".)
 func FrontTeasers(pages []DrawnPage) []teaser {
 	var out []teaser
 	for _, p := range pages {
 		if p.Group == "Business" && p.GNo == 1 {
 			if a, ok := leadOf(p); ok {
-				out = append(out, teaser{Code: "B1", Title: a.Title, No: p.No})
+				out = append(out, teaser{Code: "B1", Title: a.Title, No: p.No, ID: a.ID.String()})
 			}
 			break
 		}
 	}
-	want := map[string]int{"City": 1, "International": 2, "Sport": 3, "Art&Ent": 4, "Back": 5, "News": 6}
+	want := map[string]int{"CITY": 1, "INTERNATIONAL": 2, "SPORT": 3, "ART&ENT": 4, "BACK": 5, "NEWS": 6}
+	rank := func(p DrawnPage) int { return want[strings.ToUpper(p.Name)] }
 	var inner []DrawnPage
 	for _, p := range pages {
-		if _, ok := leadOf(p); ok && p.Group == "" && p.GNo > 1 && want[p.Name] > 0 {
+		if _, ok := leadOf(p); ok && p.Group == "" && p.GNo > 1 && rank(p) > 0 {
 			inner = append(inner, p)
 		}
 	}
-	sort.SliceStable(inner, func(i, j int) bool { return want[inner[i].Name] < want[inner[j].Name] })
+	sort.SliceStable(inner, func(i, j int) bool { return rank(inner[i]) < rank(inner[j]) })
 	if n := 4 - len(out); len(inner) > n {
 		inner = inner[:n]
 	}
 	sort.SliceStable(inner, func(i, j int) bool { return inner[i].No < inner[j].No })
 	for _, p := range inner {
 		a, _ := leadOf(p)
-		out = append(out, teaser{Code: fmt.Sprintf("P%d", p.GNo), Title: a.Title, No: p.No})
+		out = append(out, teaser{Code: fmt.Sprintf("P%d", p.GNo), Title: a.Title, No: p.No, ID: a.ID.String()})
 	}
 	return out
 }
@@ -736,7 +739,7 @@ func BizTeaser(pages []DrawnPage) *teaser {
 			continue
 		}
 		if a, ok := leadOf(p); ok && a.ImageURL != "" {
-			t = &teaser{Code: fmt.Sprintf("B%d", p.GNo), Title: a.Title, No: p.No, Image: a.ImageURL}
+			t = &teaser{Code: fmt.Sprintf("B%d", p.GNo), Title: a.Title, No: p.No, Image: a.ImageURL, ID: a.ID.String()}
 			if p.Title == "BIZBACK" {
 				break
 			}

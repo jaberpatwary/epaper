@@ -74,10 +74,19 @@ func TestEPaperDraws(t *testing.T) {
 		`class="np-folio"`, "/epaper/static/emblem.svg", `class="np-bizmast"`, "FOUNDER EDITOR:", "EDITOR &amp; PUBLISHER:", "ARTS &amp; ENTERTAINMENT",
 		"Breaking News", "Text View", "Full View", "Dload Image", "font-inc", "Listen", "1: FRONT", "ep-clipview",
 		`<optgroup label="Business">`, "1: BIZFRONT", `<optgroup label="Lifestyle">`, "MOST POPULAR ARTICLE", "CONTACT US", "FAQs",
-		"This website is using cookies.", "All Rights Reserved."} {
+		"This website is using cookies.", "All Rights Reserved.",
+		// The page larger and smaller; a teaser opens its story; on a phone
+		// the menu has the edition's tools, and search is the magnifier.
+		"data-zoom-box", `data-zoom="1"`, "data-goto-story=", `class="ep-nav-phone"`, ">BUSINESS</a>", "DOWNLOAD PDF", "data-fullscreen",
+		"data-search-btn", `<span class="ep-date-short">Nov 17, 2026</span>`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("e-paper lacks %q", want)
 		}
+	}
+	// The full screen button is the only thing so named: a story's photo
+	// (data-full, the site's own picture) is no button.
+	if strings.Contains(out, " data-full ") || strings.Contains(out, " data-full>") {
+		t.Error("a full screen button named as a story's photo")
 	}
 	if n := strings.Count(out, `class="np-page`); n != len(pages) {
 		t.Errorf("%d pages drawn, want %d", n, len(pages))
