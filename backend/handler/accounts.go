@@ -85,10 +85,11 @@ func (s *site) signOut(c *gin.Context) {
 }
 
 // allowed tells the e-paper may be shown: always without the paywall, else
-// to a reader with a subscription. Any other is sent to the sign-in panel
-// (a page), or told to sign in (the e-paper's data).
+// to a reader with a subscription, and to the night's pre-setting on this
+// computer (preset.go). Any other is sent to the sign-in panel (a page), or
+// told to sign in (the e-paper's data).
 func (s *site) allowed(c *gin.Context, page bool) bool {
-	if s.accounts.Allowed(s.reader(c)) {
+	if s.presetter(c) || s.accounts.Allowed(s.reader(c)) {
 		return true
 	}
 	if page {

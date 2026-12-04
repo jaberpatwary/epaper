@@ -28,6 +28,10 @@ type settings struct {
 	// SMTP_*: the email that sends a forgotten password's link (else the
 	// link is written in the log).
 	SMTPHost, SMTPPort, SMTPUser, SMTPPass, SMTPFrom string
+
+	// PresetToken (EPAPER_PRESET_TOKEN): what the night's pre-setting on this
+	// computer carries (tools/preset.ps1); "": no pre-setting.
+	PresetToken string
 }
 
 func load() settings {
@@ -50,6 +54,8 @@ func load() settings {
 		FacebookID: env("FACEBOOK_APP_ID", ""), FacebookSecret: env("FACEBOOK_APP_SECRET", ""),
 		SMTPHost: env("SMTP_HOST", ""), SMTPPort: env("SMTP_PORT", "587"), SMTPUser: env("SMTP_USER", ""),
 		SMTPPass: os.Getenv("SMTP_PASS"), SMTPFrom: env("SMTP_FROM", ""),
+
+		PresetToken: env("EPAPER_PRESET_TOKEN", ""),
 	}
 	// The Daily Star edition replaces both a copy of the hosted site's
 	// e-paper and the copy's own.

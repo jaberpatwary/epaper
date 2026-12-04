@@ -16,7 +16,7 @@ import (
 // Migrate makes the e-paper's tables in its database (or brings them up to
 // date); ds: the Daily Star edition's too (DS_EPAPER).
 func Migrate(db *gorm.DB, ds bool) error {
-	if err := db.AutoMigrate(&domain.Edition{}, &domain.EpaperRead{}, &domain.PrintPlan{}); err != nil {
+	if err := db.AutoMigrate(&domain.Edition{}, &domain.EpaperRead{}, &domain.PrintPlan{}, &domain.LaidEdition{}); err != nil {
 		return fmt.Errorf("epaper: migrate: %w", err)
 	}
 	// The English portal's stories (en_articles), which the copy's own

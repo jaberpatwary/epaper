@@ -136,6 +136,10 @@
   // version of the way they are set (the script tag's data-layout, else the
   // script's own): the same edition opened again is shown as set before, at
   // once; a changed edition (or setting) is set again.
+  var layoutV = (function () {
+    var js = document.querySelector('script[src*="epaper.js"]');
+    return js ? (js.getAttribute('data-layout') || (js.src.split('v=')[1] || '')) : '';
+  })();
   var laidKey = (function () {
     var h1 = 0x811c9dc5, h2 = 5381;
     pages.forEach(function (p) {
@@ -146,10 +150,9 @@
         h2 = (Math.imul(h2, 33) + c) | 0;
       }
     });
-    var js = document.querySelector('script[src*="epaper.js"]');
-    var v = js ? (js.getAttribute('data-layout') || (js.src.split('v=')[1] || '')) : '';
-    return (EP.date || '') + ':' + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + ':' + v + ':' + pages.length;
+    return (EP.date || '') + ':' + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + ':' + layoutV + ':' + pages.length;
   })();
+  EP.laidKey = laidKey;
   var laid = {
     open: function () {
       return new Promise(function (ok) {
@@ -1648,11 +1651,27 @@
     a.addEventListener('click', function (e) { e.preventDefault(); edMenu.hidden = true; openNav(false); go(+a.dataset.gotoGroup); });
   });
 
-  // PDF: every page through the browser's print dialog ("Save as PDF").
+  // PDF: the edition's PDF made at night of the pages as set then (this
+  // edition as laid out now), saved at once ("DailyStar_2026-12-04.pdf");
+  // else every page through the browser's print dialog ("Save as PDF").
   $$('[data-print]').forEach(function (b) { b.addEventListener('click', printAll); });
   function printAll(e) {
     e.preventDefault();
     openNav(false);
+    var url = '/epaper/pdf?key=' + encodeURIComponent(laidKey);
+    var made = window.fetch ? fetch(url, { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r.status === 200; }, function () { return false; }) : Promise.resolve(false);
+    made.then(function (ok) {
+      if (!ok) { printDialog(); return; }
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('Downloading the edition (PDF) …');
+    });
+  }
+  function printDialog() {
     if (setting) { toast('The pages are still being set: a moment, please.'); return; }
     var imgs = $$('.ep-pages img');
     imgs.forEach(function (i) { i.loading = 'eager'; });
@@ -2299,43 +2318,115 @@
     body.classList.add('ep-set');
     EP.readyAt = Math.round(performance.now()); // ms after the page was asked for
   }
+  // The pages set, as kept: without the text the boxes were set from (set
+  // already), nor what this reader has chosen or lit.
+  function asKept() {
+    return pages.map(function (p) {
+      var c = p.cloneNode(true);
+      $$('.np-src', c).forEach(function (n) { n.remove(); });
+      $$('.sel, .np-sel, .np-hov, .np-flash', c).forEach(function (n) { n.classList.remove('sel', 'np-sel', 'np-hov', 'np-flash'); });
+      c.style.transform = '';
+      return c.outerHTML;
+    });
+  }
+  // Pages kept set (in this browser, or at night on the e-paper's computer)
+  // put in the place of the pages as they came; the pages they replaced.
+  function putIn(list) {
+    var t = document.createElement('template'), was = pages.slice();
+    list.forEach(function (html, i) {
+      t.innerHTML = html;
+      var np = t.content.firstElementChild;
+      if (!np) return;
+      pages[i].parentNode.replaceChild(np, pages[i]);
+      pages[i] = np;
+    });
+    return was;
+  }
+  // Each column's height as set (data-sh), kept with the pages: a browser
+  // given them tells whether it sets their type the same (holdsAll).
+  function markHeights() {
+    pages.forEach(function (p) { p.parentNode.style.display = 'block'; });
+    $$('.np-col', stage).forEach(function (c) { c.dataset.sh = c.scrollHeight; });
+    draw();
+  }
+  // Every column holds its text here as it did where the pages were set (no
+  // taller than it was there): a browser that sets type a little otherwise
+  // (another system's faces or hyphens) would cut a line short, and sets the
+  // pages itself instead.
+  function holdsAll() {
+    pages.forEach(function (p) { p.parentNode.style.display = 'block'; });
+    var cols = $$('.np-col', stage), bad = cols.filter(function (c) {
+      return c.scrollHeight > Math.max(c.dataset.sh ? +c.dataset.sh : 0, c.clientHeight) + 1;
+    });
+    EP.colsChecked = cols.length;
+    EP.colsDiffer = bad.length;
+    draw();
+    return !bad.length;
+  }
+  // The pages as set at night on the e-paper's computer (the pre-setting,
+  // tools/preset.ps1), for this edition as it is laid out, set by this
+  // script's way: asked of the server when this browser has none kept.
+  function fromServer() {
+    if (!window.fetch) return Promise.resolve(null);
+    return fetch('/epaper/laid?key=' + encodeURIComponent(laidKey), { credentials: 'same-origin' })
+      .then(function (r) { return r.status === 200 ? r.json() : null; }) // (204: none)
+      .catch(function () { return null; });
+  }
+  // The night's pre-setting (EP.keep: the page was asked for with its token)
+  // gives the server the pages as set here; EP.kept says how it went.
+  function keepOnServer(list) {
+    EP.kept = 'sending';
+    fetch('/epaper/laid', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: laidKey, date: EP.date, ver: EP.ver, layout: layoutV, pages: list })
+    }).then(function (r) { EP.kept = r.ok ? 'ok' : 'error ' + r.status; })
+      .catch(function (e) { EP.kept = 'error ' + e; });
+  }
   // Opened before in this browser, the pages are shown as set then, at
-  // once. Else the text is set once the paper's faces have loaded, the page
-  // in view first, in slices (the page answers clicks the while, and says
-  // how far it is); and the pages as set are kept for the next time.
+  // once; else as set at night, when they hold here too. Else the text is
+  // set once the paper's faces have loaded, the page in view first, in
+  // slices (the page answers clicks the while, and says how far it is); and
+  // the pages as set are kept for the next time. (The night's pre-setting
+  // always sets them itself.)
   var fontsIn = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
   laid.get().then(function (saved) {
-    if (saved && saved.pages && saved.pages.length === pages.length) {
-      var t = document.createElement('template');
-      saved.pages.forEach(function (html, i) {
-        t.innerHTML = html;
-        var np = t.content.firstElementChild;
-        if (!np) return;
-        pages[i].parentNode.replaceChild(np, pages[i]);
-        pages[i] = np;
-      });
+    if (!EP.keep && saved && saved.pages && saved.pages.length === pages.length) {
+      putIn(saved.pages);
       EP.fromStore = true;
       pagesSet();
       return;
     }
-    thumbs(); // the pages' pictures as they come, until they are set
-    return Promise.race([fontsIn, new Promise(function (r) { setTimeout(r, 3000); })]).then(function () {
-      setting = true;
-      body.classList.add('ep-setting'); // (set quietly: no note of how far)
-      setPages(function () {
-        pagesSet();
-        // Kept without the text the boxes were set from (set already).
-        setTimeout(function () {
-          try {
-            laid.put({ at: Date.now(), pages: pages.map(function (p) {
-              var c = p.cloneNode(true);
-              $$('.np-src', c).forEach(function (n) { n.remove(); });
-              $$('.sel, .np-sel, .np-hov', c).forEach(function (n) { n.classList.remove('sel', 'np-sel', 'np-hov'); });
-              c.style.transform = '';
-              return c.outerHTML;
-            }) });
-          } catch (e) {}
-        }, 0);
+    return (EP.keep ? Promise.resolve(null) : fromServer()).then(function (got) {
+      if (got && got.pages && got.pages.length === pages.length) {
+        var was = putIn(got.pages);
+        if (holdsAll()) {
+          EP.fromServer = true;
+          EP.pdf = !!got.pdf;
+          pagesSet();
+          laid.put({ at: Date.now(), pages: got.pages });
+          return;
+        }
+        // (Not as here: the pages as they came, set here.)
+        EP.serverDiffers = true;
+        was.forEach(function (orig, i) {
+          if (pages[i] !== orig) { pages[i].parentNode.replaceChild(orig, pages[i]); pages[i] = orig; }
+        });
+      }
+      thumbs(); // the pages' pictures as they come, until they are set
+      return Promise.race([fontsIn, new Promise(function (r) { setTimeout(r, 3000); })]).then(function () {
+        setting = true;
+        body.classList.add('ep-setting'); // (set quietly: no note of how far)
+        setPages(function () {
+          pagesSet();
+          setTimeout(function () {
+            try {
+              markHeights();
+              var list = asKept();
+              laid.put({ at: Date.now(), pages: list });
+              if (EP.keep) keepOnServer(list);
+            } catch (e) { if (EP.keep) EP.kept = 'error ' + e; }
+          }, 0);
+        });
       });
     });
   });

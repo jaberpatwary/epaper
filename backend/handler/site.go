@@ -34,20 +34,23 @@ var (
 )
 
 type site struct {
-	viewer   *usecase.Viewer
-	accounts *usecase.Accounts
-	images   *gateway.EPImages
-	tpl      *template.Template
+	viewer      *usecase.Viewer
+	accounts    *usecase.Accounts
+	images      *gateway.EPImages
+	presets     *usecase.Presets
+	presetToken string // the night's pre-setting's (EPAPER_PRESET_TOKEN; "": none)
+	tpl         *template.Template
 }
 
 // Mount adds the e-paper (/epaper), its readers' panel and its files
-// (/epaper/static).
-func Mount(r *gin.Engine, viewer *usecase.Viewer, accounts *usecase.Accounts, images *gateway.EPImages) error {
+// (/epaper/static); presetToken is what the night's pre-setting carries
+// (preset.go).
+func Mount(r *gin.Engine, viewer *usecase.Viewer, accounts *usecase.Accounts, images *gateway.EPImages, presets *usecase.Presets, presetToken string) error {
 	tpl, err := template.New("").Funcs(funcs()).ParseGlob(TemplateDir + "/*.html")
 	if err != nil {
 		return fmt.Errorf("epaper: templates: %w", err)
 	}
-	s := &site{viewer: viewer, accounts: accounts, images: images, tpl: tpl}
+	s := &site{viewer: viewer, accounts: accounts, images: images, presets: presets, presetToken: presetToken, tpl: tpl}
 	r.Static("/epaper/static", StaticDir)
 	r.GET("/epaper", s.epaperHome)
 	r.GET("/epaper/", s.epaperHome)
@@ -80,7 +83,14 @@ func Mount(r *gin.Engine, viewer *usecase.Viewer, accounts *usecase.Accounts, im
 	r.GET("/epaper/editor", s.editorNotes) // the AI night editor's notes, this computer only
 	r.GET("/epaper/img", s.images.Serve)   // the e-paper's photos, made smaller
 	r.GET("/epaper/photo", s.photo)        // a story's photo to save ("Dload Image")
-	r.NoRoute(s.notFound)                  // the e-paper has the whole server to itself
+	// The editions as set at night, and their PDFs (preset.go).
+	r.GET("/epaper/laid", s.laidGet)
+	r.POST("/epaper/laid", s.laidPost)
+	r.GET("/epaper/pdf", s.pdfGet)
+	r.HEAD("/epaper/pdf", s.pdfGet)
+	r.POST("/epaper/pdf", s.pdfPost)
+	r.GET("/epaper/preset/due", s.presetDue)
+	r.NoRoute(s.notFound) // the e-paper has the whole server to itself
 	return nil
 }
 
@@ -225,6 +235,10 @@ func (s *site) epaper(c *gin.Context) {
 		"MinDate": domain.Last(dates), "MaxDate": domain.First(dates), "AID": c.Query("aid"),
 		"Ticker": s.viewer.Ticker(), "BanglaDate": domain.BanglaDate(day), "PageCount": main,
 		"InDesign": onThisComputer(c.Request), "DS": s.viewer.DS(), "Favs": s.accounts.FavouriteIDs(s.reader(c), ids),
+		// The pages as laid out (the night's pre-setting keeps the pages it
+		// set by it), the script's way of setting them, whether this is the
+		// pre-setting itself.
+		"Ver": usecase.EditionVer(ed.Date, pages), "JSLayout": jsLayout, "Keep": s.presetter(c),
 	}
 	for k, v := range s.askedFor(c.Query("asked"), ed.Date, view) {
 		data[k] = v

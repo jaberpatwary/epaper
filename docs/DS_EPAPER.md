@@ -194,12 +194,35 @@ a few calls a night. `DS_AI_EDITOR=false` turns it off.
 - The page is sent gzipped (some 2.3 MB of markup, about 0.7 MB so), and an
   edition drawn is kept by the server for five minutes (its 300-odd stories
   are not read again for every reader).
-- The browser sets the text of every page itself (`epaper.js`): the page in
-  view first (about a second), then the others (some eight seconds for 45
-  pages); the page list shows each page as soon as it is set. The pages as
-  set are kept in the browser, so the same edition opens again at once.
-  A column's text goes in at once and where it runs over is read off it, then
-  checked (the same words in the same places as setting it line by line).
+- The browser sets the text of every page (`epaper.js`): the page in view
+  first (about a second), then the others (some eight seconds for 36 pages
+  here, three quarters of a minute on a slow phone); the page list shows each
+  page as soon as it is set. The pages as set are kept in the browser, so the
+  same edition opens again at once. A column's text goes in at once and
+  where it runs over is read off it, then checked (the same words in the
+  same places as setting it line by line).
+- **Set at night, once for every reader.** Every half hour a Scheduled Task
+  on this computer ("DailyStar e-paper preset": `tools/preset.ps1`, set up
+  by `tools/preset-install.ps1`) asks the e-paper which of its 14 latest
+  editions are not set as they are laid out now (`/epaper/preset/due`): the
+  new one after midnight, one laid out again on the day's own plans in the
+  small hours, all after new rules. Headless Chrome opens each, lets
+  `epaper.js` set its pages, which it gives the e-paper (`ep_laid`), with
+  each column's height as set; then prints the edition and gives the
+  e-paper the PDF. A reader's browser, with none kept of its own, is given
+  the pages as set (`/epaper/laid`): an edition opens in about a second
+  (2 December: 0.9 s; a phone four times slower: some five seconds, not
+  forty-five). It uses them only when every column of theirs is no taller
+  in it than it was at night (a browser that sets type a little otherwise
+  would cut a line short): else it sets them itself, as before. The
+  pre-setting carries the e-paper's token (`EPAPER_PRESET_TOKEN` in .env):
+  only it may give the e-paper pages or PDFs, and it reads past the
+  paywall; its log is `%LOCALAPPDATA%\DailyStarEpaper\preset.log`. It runs
+  while this Windows user is signed in, as Docker Desktop does.
+- **PDF.** The PDF button saves the edition's PDF made at night of its
+  pages as they are laid out (`DailyStar_2026-12-04.pdf`, A3, some 10 to 18
+  MB); an edition with none (older than the 14 latest, or not set yet) goes
+  through the browser's print dialog ("Save as PDF"), as before.
 - A photo the server cannot make smaller (WebP, AVIF) is sent from the site
   at once for six hours, not fetched whole again for every page.
 - The photos of an edition's stories, those set in their text too (the Text

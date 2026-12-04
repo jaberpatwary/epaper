@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"epaper/backend/domain"
@@ -399,5 +401,42 @@ func TestStoriesOnceHomeAndNotice(t *testing.T) {
 	}
 	if out := draw(t, "en_epaper.html", map[string]any{"NoEdition": true, "View": 1, "Page": 1, "HomeURL": "https://www.thedailystar.net/"}); !strings.Contains(out, `<a href="https://www.thedailystar.net/">Read today's news</a>`) {
 		t.Error("no edition yet: today's news is not the site's")
+	}
+}
+
+// Only the night's pre-setting, carrying the e-paper's preset token, keeps
+// pages as set and the edition's PDF, or is told what is due; no token set,
+// no one does.
+func TestPresetterOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ask := func(s *site, method, path, token string, h func(*site, *gin.Context)) int {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(method, path, strings.NewReader(`{}`))
+		if token != "" {
+			c.Request.Header.Set("X-Preset-Token", token)
+		}
+		h(s, c)
+		c.Writer.WriteHeaderNow()
+		return w.Code
+	}
+	s := &site{presetToken: "the-token"}
+	for _, h := range []func(*site, *gin.Context){(*site).laidPost, (*site).pdfPost, (*site).presetDue} {
+		if code := ask(s, http.MethodPost, "/epaper/laid", "", h); code != http.StatusForbidden {
+			t.Errorf("no token: %d", code)
+		}
+		if code := ask(s, http.MethodPost, "/epaper/laid", "another", h); code != http.StatusForbidden {
+			t.Errorf("a wrong token: %d", code)
+		}
+		if code := ask(&site{}, http.MethodPost, "/epaper/laid", "the-token", h); code != http.StatusForbidden {
+			t.Errorf("no token set, one given: %d", code)
+		}
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/epaper/laid", nil)
+	c.Request.Header.Set("X-Preset-Token", "the-token")
+	if !s.presetter(c) {
+		t.Error("the right token not known")
 	}
 }

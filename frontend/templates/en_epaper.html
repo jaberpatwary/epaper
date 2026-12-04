@@ -205,10 +205,11 @@
   </div>
   <div class="ep-toast" data-toast></div>
   {{ template "ep_account" . }}
-  <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
+  <script>window.EP = { page: {{ .Page }}, view: {{ .View }}, pages: {{ len .Pages }}, aid: {{ .AID }}, date: {{ .Date }}, ds: {{ if .DS }}true{{ else }}false{{ end }}, ver: {{ .Ver }}{{ if .Keep }}, keep: true{{ end }}{{ if .Reader }}, token: {{ .Token }}, favs: {{ .Favs }}{{ end }} };</script>
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
-       laidKey): raised only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=67" data-layout="60"></script>
+       laidKey), and the server as set at night (handler jsLayout): raised
+       only when the way the pages are set changes. */}}
+  <script src="/epaper/static/epaper.js?v=70" data-layout="{{ or .JSLayout "61" }}"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>

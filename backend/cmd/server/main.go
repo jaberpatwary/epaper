@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -134,7 +135,10 @@ func start(r *gin.Engine, db *gorm.DB, cfg settings) error {
 	})
 	viewer := usecase.NewViewer(usecase.ViewerSources{DS: cfg.DS, Editions: shown, Own: own, Stories: stories, Notes: notes,
 		Articles: articles, Reads: repository.NewReadRepository(db), Plans: planRepo, Mirror: mirror})
-	if err := handler.Mount(r, viewer, accounts, images); err != nil {
+	// The editions as set at night on this computer, and their PDFs (kept
+	// beside the photos).
+	presets := usecase.NewPresets(repository.NewLaidRepository(db), viewer, filepath.Join(cfg.ImageDir, "pdf"))
+	if err := handler.Mount(r, viewer, accounts, images, presets, cfg.PresetToken); err != nil {
 		return err
 	}
 	switch {

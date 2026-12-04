@@ -24,6 +24,8 @@ services:
       EN_MIRROR: "${EN_MIRROR:-}"
       EPAPER_PAYWALL: "${EPAPER_PAYWALL:-true}"
       EPAPER_PAYMENT: "${EPAPER_PAYMENT:-test}"
+      # The night's pre-setting on this computer (tools/preset.ps1) carries it.
+      EPAPER_PRESET_TOKEN: "${EPAPER_PRESET_TOKEN:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       FACEBOOK_APP_ID: "${FACEBOOK_APP_ID:-}"

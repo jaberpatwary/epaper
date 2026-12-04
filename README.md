@@ -74,7 +74,8 @@ go run ./backend/cmd/epaperuser -login <name> -password <password>
 | `EPAPER_PAYWALL`, `EPAPER_PAYMENT` | readers must sign in with a plan; `test`: a plan taken with no money |
 | `GOOGLE_*`, `FACEBOOK_*`, `SMTP_*` | "Login with Google/Facebook", the email for a forgotten password |
 | `GEMINI_*`, `GROQ_*`, `N8N_GROQ_MODEL`, `N8N_CHECK_MODEL`, `COHERE_*`, `CLOUDFLARE_*` | the AI night editor's models |
-| `IMAGE_STORAGE_DIR` | its photos, made smaller (under `epaper/` there) |
+| `IMAGE_STORAGE_DIR` | its photos, made smaller (under `epaper/` there), and the editions' PDFs (under `pdf/`) |
+| `EPAPER_PRESET_TOKEN` | what the night's pre-setting on this computer carries (`tools/preset.ps1`); `tools/preset-install.ps1` makes one |
 | `PORTAL_URL` | where `/en` links go (the portal, `http://localhost:8082`): a copy's own edition's "Home"; the Daily Star edition's "Home" is thedailystar.net |
 
 `docker compose` and `go run` here both read `.env` (`.env.example` lists
@@ -94,13 +95,14 @@ every setting).
 | `frontend/templates` | the e-paper, the readers' panel, FAQs, 404 |
 | `frontend/static` | `epaper.js`, `epaper.css`, `account.css`, the Denton fonts, logos (served at `/epaper/static`) |
 | `indd-bridge/` | the InDesign bridge: a page as a `.indd` file, on Windows with InDesign |
+| `tools/` | the night's pre-setting on this computer: `preset.ps1` (headless Chrome sets the latest editions' pages and prints their PDFs, for every reader), `preset.vbs` (runs it with no window), `preset-install.ps1` (the token in `.env` and the Scheduled Task "DailyStar e-paper preset", every half hour; `-Remove` takes it away) |
 | `docs/DS_EPAPER.md` | how the Daily Star edition is made and checked |
 | `backup/` | a copy of the e-paper's tables as they were in the portal's database, before they moved here (not in git: it holds the readers' data) |
 
 ## Tables
 
-`en_editions`, `ds_editions`, `en_print_plans`, `en_epaper_reads`,
-`ds_stories`, `ds_ranks`, `ds_editor_notes`, `en_readers`,
+`en_editions`, `ds_editions`, `ep_laid` (the editions as set at night),
+`en_print_plans`, `en_epaper_reads`, `ds_stories`, `ds_ranks`, `ds_editor_notes`, `en_readers`,
 `en_reader_sessions`, `en_subscriptions`, `en_reset_tokens`,
 `en_reader_favs`, and `en_articles` (the English stories, for its own
 edition).
