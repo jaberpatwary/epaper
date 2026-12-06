@@ -50,7 +50,8 @@ photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
   same text). The edition prints each story once: the version put up last
   (the print one), which takes the day's version's place on the home page
   (and the AI editor's choice). A story the edition before printed is not
-  printed again. (`backend/domain/dstwins.go`: half the shorter one's text in
+  printed again as the day's news (only dated, in room no story of the day
+  fills: below). (`backend/domain/dstwins.go`: half the shorter one's text in
   the other, or three tenths of it under much the same headline.)
 - **Desks.** Each story goes to the desk whose pages print it (national,
   city, district, world, editorial, opinion, arts, sport, business, health,
@@ -58,7 +59,9 @@ photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
   tech). Every desk has its page every day; a desk with nothing new prints
   its latest stories, dated, however old (a weekly desk's may be a week
   old or more), those its boxes hold whole (an older story goes on in no
-  continuation page). No other page prints an older story. A story from a
+  continuation page). An older story is printed only on its own desk's
+  pages (the back page also the Bangladesh desks', the editorial page the
+  op-eds'), never on the front page. A story from a
   district that names the country's leaders or national bodies (the prime
   minister at a parade in Jashore, BGB sent to ten districts) is national
   news by the rules' guess, and the AI editor decides; the Bangladesh
@@ -66,8 +69,11 @@ photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
 - **Pages.** Front, its continuation page, the news pages, city, district,
   international, editorial, opinion, art & entertainment, the weekly desks,
   the continuation pages, sport, back; then Business, Rising Star and
-  Lifestyle, each with its continuation pages. Business ends on its BIZBACK:
-  its inside pages, its continuation pages, then the back page. A
+  Lifestyle, each with its continuation pages. Business has its four pages
+  every day (BIZFRONT, two inside pages, BIZBACK): a day its stories fill
+  fewer (a Saturday's, of a Friday's two or three), the rest print the
+  desk's latest older stories, dated (`fourPages`). Business ends on its
+  BIZBACK: its inside pages, its continuation pages, then the back page. A
   supplement with less to go on than six tenths of a page has none of its
   own: it goes on in the Dhaka Edition's ("FROM RISING STAR PAGE 1").
 - **Whole stories.** What a box cannot hold goes on in the continuation
@@ -82,7 +88,28 @@ photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
   one whose boxes have no room for their text at all (a page the Star kept
   for other pages' rest, its one story taken by its photo box). A page
   gives a story it has no box for to a page with room, but keeps one at
-  least: no desk's page prints nothing (`joinLast`, `topUp`). The
+  least: no desk's page prints nothing (`joinLast`, `topUp`). No page is
+  left with room: a page its stories of the day do not fill (Business on a
+  Saturday: the site puts up two or three business stories on a Friday,
+  the weekly holiday) takes its desks' latest older stories, dated (its own
+  desk's; the back page the Bangladesh desks'; the editorial page the
+  editorials' and op-eds'): in the boxes the day's stories leave, those
+  they hold whole, the shortest first; then more are set under the stories,
+  short ones in the IN BRIEF column (date under the headline); every page
+  gets some, a fourth of its room at least, as the browser may find room
+  the server's measure does not. epaper.js sets an older story only when
+  it fits whole, else tries a shorter one (IN BRIEF drops one it has no
+  room for), and lists none it did not print; the day's stories keep the
+  biggest boxes and are set under others first (`fillRoom`; `fillBoxes`;
+  `nextSpare`). A box's photo takes whole columns of its text (one that
+  runs a little into a column gives it up; one that takes most of it takes
+  it all: `snapPic`); a photo at a box's top with a column beside it but
+  no room there for the headline goes under the headline, its text beside
+  it (`headOverPic`); a pull quote's box takes whole columns of the story's
+  text and the height its quote needs, the story's text running above and
+  below it (`fitQuote`). A photo box shows a story of the day's: an older
+  story's text, set apart, might not be printed, so with none the box gives
+  its room to the boxes beside it (`fillBoxes`). The
   city's page, on a day Dhaka has too little for it, takes national stories
   of the day (those naming Dhaka's own places first). A box with room first
   gives its own story a larger photo and slightly larger type, then takes
@@ -90,11 +117,15 @@ photos made smaller (`relayOld` in usecase/dsedition.go). The editions of
   national, city and district, each other's; the back page any news desk's;
   the editorial page op-eds); a box still a sixth empty takes a pull quote
   of its own story (a sentence of it set large between rules; two in a box
-  a third empty). The last continuation page's room is taken by slightly
-  larger type. No page's room is filled with a story a paper before
-  printed, nor with another desk's: the world's news, features, sport and
-  business keep to their own pages (`deskPages`, `dsShares`, `lend`,
-  `fitOlder` in dsedition.go; `mayTake`, `pullQuotes` in epaper.js).
+  a third empty); a box with room still (no story short enough to set
+  under its own whole) sets its type larger, up to 1.4 times, the most
+  that fits (`growType`); the IN BRIEF column takes the page's older
+  stories it holds whole (`fillBrief`). The last continuation page ends on its desks' latest
+  older stories that fit whole (`endFillers`), then slightly larger type.
+  No page's room is filled with another desk's story: the world's news,
+  features, sport and business keep to their own pages (`deskPages`,
+  `dsShares`, `lend`, `fitOlder`, `roomDesks` in dsedition.go; `mayTake`,
+  `pullQuotes` in epaper.js).
 - **No ads.** The site's ads, "Read more" cards and banners are left out;
   so are the site's code written out in a story's text (an editor's
   `<a href=…>` pasted into a paragraph, "&nbsp;") and the opinion pages'
@@ -215,6 +246,9 @@ a few calls a night. `DS_AI_EDITOR=false` turns it off.
   forty-five). It uses them only when every column of theirs is no taller
   in it than it was at night (a browser that sets type a little otherwise
   would cut a line short): else it sets them itself, as before. The
+  pre-setting keeps no pages set before the paper's faces have loaded, and
+  makes no PDF with a tenth of the photos missing (the network slow at
+  night): the edition stays due, and is set again at a later run. The
   pre-setting carries the e-paper's token (`EPAPER_PRESET_TOKEN` in .env):
   only it may give the e-paper pages or PDFs, and it reads past the
   paywall; its log is `%LOCALAPPDATA%\DailyStarEpaper\preset.log`. It runs

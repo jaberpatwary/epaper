@@ -7,7 +7,7 @@
   <title>Daily Star ePaper, English News Paper, Today Newspaper, Online News Epaper</title>
   <meta name="description" content="Daily Star ePaper: English Newspaper provide all latest news from Bangladesh. Current headlines, breaking news on business, sports, world and entertainment with exclusive Opinions and Editorials.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&family=Fira+Sans+Extra+Condensed:wght@600;700&family=Tinos:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Roboto+Serif:opsz,wdth,wght@8..144,75..100,400..700&display=swap">
-  <link rel="stylesheet" href="/epaper/static/epaper.css?v=60">
+  <link rel="stylesheet" href="/epaper/static/epaper.css?v=61">
 </head>
 <body class="ep{{ if eq .View 2 }} ep-clipview{{ end }}">
 
@@ -209,7 +209,7 @@
   {{/* data-layout names the setting of the pages the browser keeps (epaper.js,
        laidKey), and the server as set at night (handler jsLayout): raised
        only when the way the pages are set changes. */}}
-  <script src="/epaper/static/epaper.js?v=70" data-layout="{{ or .JSLayout "61" }}"></script>
+  <script src="/epaper/static/epaper.js?v=76" data-layout="{{ or .JSLayout "66" }}"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>
@@ -397,7 +397,7 @@
   <div class="np-flowsrc" hidden>{{ range .Flow }}<template class="np-flowitem" data-key="{{ .Key }}" data-from="{{ .FromPage }}"{{ with .FromGroup }} data-from-group="{{ . }}"{{ end }} data-title="{{ .Title }}"></template>{{ end }}</div>
   {{ else if eq .Kind "brief" }}
   <header class="np-brief-head"><span>IN BRIEF</span></header>
-  <div class="np-src" hidden>{{ range .Briefs }}{{ if .FromDS }}<h4 data-story="{{ .ID }}">{{ .Title }}</h4>{{ safeHTML (textOnly .Content) }}{{ else }}<div class="np-bitem" data-story="{{ .ID }}"><h4>{{ .Title }}</h4><p>{{ if .Summary }}{{ .Summary }}{{ else }}{{ caption . }}{{ end }}</p></div>{{ end }}{{ end }}</div>
+  <div class="np-src" hidden>{{ range .Briefs }}{{ if .FromDS }}<h4 data-story="{{ .ID }}">{{ .Title }}{{ with .Dated }} <span class="np-dated">{{ . }}</span>{{ end }}</h4>{{ safeHTML (textOnly .Content) }}{{ else }}<div class="np-bitem" data-story="{{ .ID }}"><h4>{{ .Title }}</h4><p>{{ if .Summary }}{{ .Summary }}{{ else }}{{ caption . }}{{ end }}</p></div>{{ end }}{{ end }}</div>
   {{ if .JumpPage }}<p class="np-see">SEE PAGE {{ .JumpPage }} COL {{ .JumpCol }}</p>{{ end }}
   {{ else if eq .Kind "quote" }}
   <blockquote class="np-quote">{{ .Quote }}</blockquote>

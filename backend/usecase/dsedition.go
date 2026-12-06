@@ -92,8 +92,7 @@ func (d *DSEditions) photos(date string) []string {
 	}
 	var ids []string
 	for _, p := range pages {
-		ids = append(ids, p.Stories...)
-		ids = append(ids, p.Fillers...)
+		ids = append(ids, p.PrintedOn()...)
 	}
 	urls := d.stories.Photos(ids)
 	for _, s := range d.stories.ByIDs(ids) {

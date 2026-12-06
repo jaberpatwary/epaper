@@ -344,10 +344,18 @@ func fillBoxes(p printPage, stories []Article) ([]drawnBox, []Article) {
 	out := make([]drawnBox, len(p.Boxes))
 	left := append([]Article(nil), stories...)
 	byLength := p.Title != "FRONT"
+	// (By length, the day's news before an older story, dated, that a page
+	// with room takes: the day's keeps the biggest boxes.)
+	before := func(a, b Article) bool {
+		if (a.Dated == "") != (b.Dated == "") {
+			return a.Dated == ""
+		}
+		return textLen(a) > textLen(b)
+	}
 	take := func(pred func(Article) bool) (Article, bool) {
 		best := -1
 		for i, a := range left {
-			if pred(a) && (best < 0 || (byLength && textLen(a) > textLen(left[best]))) {
+			if pred(a) && (best < 0 || (byLength && before(a, left[best]))) {
 				best = i
 				if !byLength {
 					break
@@ -370,6 +378,17 @@ func fillBoxes(p printPage, stories []Article) ([]drawnBox, []Article) {
 			order = append(order, i)
 		}
 	}
+	// A desk's page with room, its day's stories and older ones (dated): the
+	// day's take the biggest boxes, as a reader sees them, a photo or none
+	// (not the editorial page, whose older leaders keep the leaders' boxes).
+	mixed := false
+	if byLength && p.Title != "EDITORIAL" {
+		day, dated := false, false
+		for _, a := range stories {
+			day, dated = day || a.Dated == "", dated || a.Dated != ""
+		}
+		mixed = day && dated
+	}
 	if byLength {
 		want := func(b printBox) int {
 			if b.Chars > 0 {
@@ -377,8 +396,12 @@ func fillBoxes(p printPage, stories []Article) ([]drawnBox, []Article) {
 			}
 			return b.W * b.H / 9
 		}
+		if mixed {
+			want = func(b printBox) int { return b.W * b.H }
+		}
 		sort.SliceStable(order, func(i, j int) bool { return want(p.Boxes[order[i]]) > want(p.Boxes[order[j]]) })
 	}
+	dayStory := func(a Article) bool { return a.Dated == "" }
 	rank := map[int]int{}
 	for r, i := range order {
 		rank[i] = r
@@ -434,15 +457,28 @@ func fillBoxes(p printPage, stories []Article) ([]drawnBox, []Article) {
 		if len(d.Pics) > 0 {
 			pred = hasImage
 		}
+		if mixed {
+			if a, ok := take(func(a Article) bool { return dayStory(a) && pred(a) }); ok {
+				d.Story, d.Has = a, true
+				continue
+			}
+			if a, ok := take(dayStory); ok {
+				d.Story, d.Has = a, true
+				continue
+			}
+		}
 		if a, ok := take(pred); ok {
 			d.Story, d.Has = a, true
 		} else if a, ok := take(any_); ok {
 			d.Story, d.Has = a, true
 		}
 	}
+	// (A photo box shows a story of the day's: an older one's text, set
+	// apart among the spares, is printed whole or not at all, and might not
+	// be. With none, the box gives its room to the boxes beside it.)
 	for i := range out {
 		if out[i].Kind == "photo" {
-			if a, ok := take(hasImage); ok {
+			if a, ok := take(func(a Article) bool { return hasImage(a) && a.Dated == "" }); ok {
 				out[i].Story, out[i].Has = a, true
 			}
 		}

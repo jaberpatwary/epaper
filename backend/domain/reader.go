@@ -44,7 +44,7 @@ func StoryPage(pages []EditionPage, id string) (int, string, bool) {
 			if (p.Layout == DSPhotosKey) != photos {
 				continue
 			}
-			for _, list := range [][]string{p.Stories, p.Fillers} {
+			for _, list := range [][]string{p.Stories, p.Under, p.Fillers} {
 				for _, sid := range list {
 					if sid != id {
 						continue
@@ -72,7 +72,7 @@ func StoriesOnce(pages []EditionPage) []string {
 			if (p.Layout == DSPhotosKey) != photos {
 				continue
 			}
-			for _, id := range p.Stories {
+			for _, id := range append(append([]string{}, p.Stories...), p.Under...) {
 				if !seen[id] {
 					seen[id] = true
 					out = append(out, id)

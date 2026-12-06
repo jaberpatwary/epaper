@@ -119,17 +119,24 @@ new Promise(function (ok) {
       if ($state.date -and $state.date -ne $d) { throw "asked for $d, the e-paper opened $($state.date)" }
       if ($state.kept -ne 'ok') { throw "the pages were not kept: $($state.kept)" }
       $setS = [math]::Round($state.setMs / 1000, 1)
-      # Every photo in, then the edition printed (A3, as the print style sets it).
-      [void](Eval @'
+      # Every photo in, then the edition printed (A3, as the print style sets
+      # it); with photos missing (the site or the network slow at night), no
+      # PDF now: the edition stays due, and is printed at a later run.
+      $photos = Eval @'
 new Promise(function (ok) {
   var imgs = [].slice.call(document.querySelectorAll('.ep-pages img'));
   imgs.forEach(function (i) { i.loading = 'eager'; });
   var wait = imgs.filter(function (i) { return !i.complete; }).map(function (i) {
     return new Promise(function (r) { i.addEventListener('load', r); i.addEventListener('error', r); });
   });
-  Promise.race([Promise.all(wait), new Promise(function (r) { setTimeout(r, 90000); })]).then(function () { ok(imgs.length); });
+  Promise.race([Promise.all(wait), new Promise(function (r) { setTimeout(r, 90000); })]).then(function () {
+    ok(JSON.stringify({ n: imgs.length, missing: imgs.filter(function (i) { return !i.complete || !i.naturalWidth; }).length }));
+  });
 })
-'@)
+'@ | ConvertFrom-Json
+      if ($photos.missing -gt [math]::Max(2, $photos.n / 10)) {
+        throw "pages set in $setS s and kept; $($photos.missing) of $($photos.n) photos did not load: the PDF at a later run"
+      }
       $pdf = Cdp 'Page.printToPDF' @{ printBackground = $true; preferCSSPageSize = $true; transferMode = 'ReturnAsStream' }
       $out = New-Object IO.MemoryStream
       do {

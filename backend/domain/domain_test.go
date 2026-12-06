@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -549,6 +550,10 @@ func TestLayoutDSEdition(t *testing.T) {
 	for _, s := range stories {
 		day1[s.ID.String()] = true
 	}
+	olderDesk := map[string]string{}
+	for _, s := range older {
+		olderDesk[s.ID.String()] = s.Desk
+	}
 	placed := map[string]int{}
 	desks := map[string]bool{}
 	conts := map[string]int{}
@@ -563,18 +568,28 @@ func TestLayoutDSEdition(t *testing.T) {
 				t.Errorf("continuation page %d: layout %q, %d stories", p.No, p.Layout, len(p.Stories))
 			}
 		}
-		if len(p.Fillers) > 0 {
-			t.Errorf("page %d ends on %d older stories: the paper prints none to fill room", p.No, len(p.Fillers))
+		// Older stories end only the last of a run of continuation pages:
+		// the run's desks' (endFillers).
+		lastCont := p.Cont && (i == len(pages)-1 || !pages[i+1].Cont || pages[i+1].Group != p.Group)
+		for _, id := range p.Fillers {
+			runDesks := map[string]bool{DeskNational: p.Group == "", DeskCity: p.Group == "", DeskDistrict: p.Group == "",
+				DeskBusiness: p.Group == "Business"}
+			if day1[id] || !lastCont || !runDesks[olderDesk[id]] {
+				t.Errorf("page %d (%s, cont %v) ends on a story of the %s desk", p.No, p.Name, p.Cont, olderDesk[id])
+			}
+			placed[id]++
 		}
 		if p.Layout == DSPhotosKey { // the photographs of stories printed elsewhere
 			continue
 		}
-		for _, id := range p.Stories {
+		for _, id := range append(append([]string{}, p.Stories...), p.Under...) {
 			placed[id]++
-			// An older story only on a desk's page on a day it has nothing
-			// new (no story a paper before printed fills another's room).
-			if !day1[id] && !p.Older {
-				t.Errorf("page %d (%s) prints an older story, though its desk has new ones", p.No, p.Desk)
+			// An older story only in room of a page of its desk's (roomDesks):
+			// its own; the back page's, a Bangladesh desk's; the editorial
+			// page's, an editorial's or op-ed's. (No story a paper before
+			// printed fills the front page or another desk's room.)
+			if !day1[id] && !slices.Contains(roomDesks(p), olderDesk[id]) {
+				t.Errorf("page %d (%s) prints an older story of the %s desk", p.No, p.Desk, olderDesk[id])
 			}
 		}
 	}
@@ -629,11 +644,24 @@ func TestLayoutDSEdition(t *testing.T) {
 	}
 	drawn, _, _ := DrawPagesWith(day.Format("2006-01-02"), pages, byID, DSPlanByKey, true)
 	text := map[string]int{}
+	boxed, photoOlder := map[string]bool{}, map[string]int{}
 	for _, d := range drawn {
 		if d.Key == DSPhotosKey {
 			continue
 		}
 		for _, b := range d.Boxes {
+			if b.Has && (b.Kind == "story" || b.Kind == "brief") {
+				boxed[b.Story.ID.String()] = true
+				for _, a := range b.Briefs {
+					boxed[a.ID.String()] = true
+				}
+			}
+			// (A photo box shows an older story's photo only when its text
+			// has a box of its own: set apart, whole or not at all, it might
+			// not be printed.)
+			if b.Has && b.Kind == "photo" && b.Story.Dated != "" {
+				photoOlder[b.Story.ID.String()] = d.No
+			}
 			switch {
 			case !b.Has:
 			case b.Kind == "story":
@@ -656,6 +684,11 @@ func TestLayoutDSEdition(t *testing.T) {
 	for _, s := range stories {
 		if text[s.ID.String()] != 1 {
 			t.Errorf("%s (%s) is set %d times", s.Title, s.Desk, text[s.ID.String()])
+		}
+	}
+	for id, no := range photoOlder {
+		if !boxed[id] {
+			t.Errorf("page %d: a photo box shows an older story whose text has no box", no)
 		}
 	}
 }
@@ -723,7 +756,7 @@ func TestDSFullPages(t *testing.T) {
 		}
 		last := list[len(list)-1]
 		f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{last}, arts)
-		if used := f[0].room - f[0].free + min(f[0].spare, f[0].free); used*2 < f[0].room {
+		if used := f[0].used(); used*2 < f[0].room {
 			t.Errorf("the %s desk's last page holds %d characters, room for %d", desk, used, f[0].room)
 		}
 	}
@@ -732,7 +765,7 @@ func TestDSFullPages(t *testing.T) {
 	for _, list := range perDesk {
 		for _, p := range list[:len(list)-1] {
 			f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{p}, arts)
-			if used := f[0].room - f[0].free + min(f[0].spare, f[0].free); used*10 < f[0].room*7 {
+			if used := f[0].used(); used*10 < f[0].room*7 {
 				t.Errorf("page %d (%s): its stories fill %d of %d characters' room", p.No, p.Desk, used, f[0].room)
 			}
 		}
@@ -1013,5 +1046,103 @@ func TestDSNoEmptyDeskPage(t *testing.T) {
 	}
 	if strings.Join(pages[2].Stories, ",") != "y" || !strings.Contains(strings.Join(pages[0].Stories, ","), "z") {
 		t.Errorf("a story with no box not taken by the page with room: %v / %v", pages[0].Stories, pages[2].Stories)
+	}
+}
+
+// A desk's page its stories of the day would fill little of (Business on a
+// Saturday: Friday's two business stories, one taken by the front page) is
+// filled with the desk's latest older stories, dated, whole; the day's story
+// keeps the biggest box.
+func TestDSThinDeskFilled(t *testing.T) {
+	day := time.Date(2026, 12, 5, 0, 0, 0, 0, Dhaka)
+	at := day.AddDate(0, 0, -1).Add(10 * time.Hour)
+	var stories, older []DSStory
+	ranks := map[string]DSRank{}
+	for i := 0; i < 24; i++ {
+		s := dsTestStory(i+1, DeskNational, at.Add(time.Duration(i)*time.Minute), 1800+(i*577)%3000, i%2 == 0)
+		ranks[s.URL] = DSRank{URL: s.URL, Score: 1}
+		stories = append(stories, s)
+	}
+	biz := dsTestStory(100, DeskBusiness, at.Add(9*time.Hour), 1500, false)
+	stories = append(stories, biz)
+	for i := 0; i < 12; i++ {
+		older = append(older, dsTestStory(200+i, DeskBusiness, day.AddDate(0, 0, -2).Add(time.Duration(i)*time.Hour), 2600+(i*311)%1500, i%3 == 0))
+	}
+	pages := LayoutDSEdition(stories, older, ranks, day, DSPicks{})
+	byID := map[string]Article{}
+	for _, s := range append(append([]DSStory{}, stories...), older...) {
+		byID[s.ID.String()] = s.Article(day)
+	}
+	var bizPage *EditionPage
+	for i, p := range pages {
+		for _, id := range p.Stories {
+			if id == biz.ID.String() {
+				bizPage = &pages[i]
+			}
+		}
+	}
+	if bizPage == nil || bizPage.Desk != DeskBusiness {
+		t.Fatalf("the day's business story is on %+v", bizPage)
+	}
+	if len(bizPage.Stories) < 3 {
+		t.Fatalf("the business page holds %d stories: not filled", len(bizPage.Stories))
+	}
+	f, _ := dsMeasure(day.Format("2006-01-02"), []EditionPage{*bizPage}, byID)
+	if used := f[0].used(); used*2 < f[0].room {
+		t.Errorf("the business page holds %d characters, room for %d", used, f[0].room)
+	}
+	if f[0].over > 0 {
+		t.Errorf("%d characters of the business page go on: an older story is set whole", f[0].over)
+	}
+	drawn, _, _ := DrawPagesWith(day.Format("2006-01-02"), []EditionPage{*bizPage}, byID, DSPlanByKey, true)
+	lead := -1
+	for bi, b := range drawn[0].Boxes {
+		if b.Has && b.Kind == "story" && (lead < 0 || b.W*b.H > drawn[0].Boxes[lead].W*drawn[0].Boxes[lead].H) {
+			lead = bi
+		}
+	}
+	if lead < 0 || drawn[0].Boxes[lead].Story.ID != biz.ID {
+		t.Errorf("the business page's biggest box takes an older story, not the day's")
+	}
+}
+
+// The Business supplement has its four pages every day, its back page last,
+// each full: on a Saturday, of Friday's one business story, the desk's
+// latest older stories, dated, fill them (5 December 2026: one page, mostly
+// empty).
+func TestDSBusinessFourPages(t *testing.T) {
+	day := time.Date(2026, 12, 5, 0, 0, 0, 0, Dhaka)
+	at := day.AddDate(0, 0, -1).Add(10 * time.Hour)
+	var stories, older []DSStory
+	for i := 0; i < 24; i++ {
+		stories = append(stories, dsTestStory(i+1, DeskNational, at.Add(time.Duration(i)*time.Minute), 1800+(i*577)%3000, i%2 == 0))
+	}
+	stories = append(stories, dsTestStory(100, DeskBusiness, at.Add(9*time.Hour), 1500, false))
+	for i := 0; i < 40; i++ {
+		older = append(older, dsTestStory(200+i, DeskBusiness, day.AddDate(0, 0, -2).Add(time.Duration(i)*time.Hour), 1400+(i*733)%3600, i%3 == 0))
+	}
+	pages := LayoutDSEdition(stories, older, map[string]DSRank{}, day, DSPicks{})
+	byID := map[string]Article{}
+	for _, s := range append(append([]DSStory{}, stories...), older...) {
+		byID[s.ID.String()] = s.Article(day)
+	}
+	var biz []EditionPage
+	var names []string
+	for _, p := range pages {
+		if p.Group == "Business" && !p.Cont {
+			biz = append(biz, p)
+			names = append(names, p.Name)
+		}
+	}
+	if len(biz) < dsBusinessPages || !dsBackPage(biz[len(biz)-1].Name) {
+		t.Fatalf("Business pages %v: want %d, the back page last", names, dsBusinessPages)
+	}
+	fits, _ := dsMeasure(day.Format("2006-01-02"), biz, byID)
+	for i, f := range fits {
+		t.Logf("Business page %d (%s): %d stories, %d under, %d of %d characters, %d go on", i+1, biz[i].Name,
+			len(biz[i].Stories), len(biz[i].Under), f.used(), f.room, f.over)
+		if f.room == 0 || f.used()*10 < f.room*7 {
+			t.Errorf("Business page %d (%s) holds %d characters, room for %d", i+1, biz[i].Name, f.used(), f.room)
+		}
 	}
 }

@@ -221,6 +221,15 @@
       if (!t) return;
       var p = document.createElement('p');
       p.textContent = t;
+      // (An older story's headline in the IN BRIEF column: its date under it.)
+      var dated = /^H[234]$/.test(n.tagName) && n.querySelector('.np-dated');
+      if (dated) {
+        p.textContent = n.textContent.replace(dated.textContent, ' ').replace(/\s+/g, ' ').trim();
+        var sp = document.createElement('span');
+        sp.className = 'np-dated';
+        sp.textContent = dated.textContent.trim();
+        p.appendChild(sp);
+      }
       if (/^H[234]$/.test(n.tagName)) p.className = 'np-sub';
       else if (EP.ds && n.tagName === 'P' && n.children.length === 1 && /^(B|STRONG)$/.test(n.children[0].tagName) &&
         n.children[0].textContent.replace(/\s+/g, ' ').trim() === t) {
@@ -429,6 +438,7 @@
     pics.forEach(function (p) { if (p.y < 4 && p.w > W * 0.6) y = Math.max(y, p.y + p.h + 6); });
     pics.forEach(function (p) {
       if (p.w > W * 0.6 || p.y > y + 40 || p.y + p.h <= y) return;
+      if (box.dataset.headTop && p.y >= 4) return; // (its photo set under it: headOverPic)
       if (p.x + p.w / 2 < W / 2) left = Math.max(left, p.x + p.w + GUT); else right = Math.min(right, p.x - GUT);
     });
     if (right - left < W * 0.4) {
@@ -448,6 +458,99 @@
     fitHead(box, head, Math.max(1, Math.floor((right - left + 10) / 150)), Math.max(maxH, 30));
     return { x: left, y: 0, w: right - left, h: y + head.offsetHeight + 7 };
   }
+  // The Daily Star edition: a box's one photo takes whole columns of its
+  // text, as the paper sets one (the Star's plan draws it on the page's
+  // columns, the box's text has its own): one that runs a little into a
+  // column gives it up, one that takes most of a column takes all of it, so
+  // no strip beside it too narrow for a line of text is left blank.
+  function snapPic(box, W, cols) {
+    var figs = $$(':scope > .np-pic', box);
+    if (figs.length !== 1 || cols < 1) return;
+    var f = figs[0], cw = (W - GUT * (cols - 1)) / cols, step = cw + GUT;
+    var l = f.offsetLeft, r = l + f.offsetWidth;
+    if (r - l < 30 || f.style.visibility === 'hidden') return;
+    var c = Math.max(0, Math.min(cols - 1, Math.floor(l / step))), off = l - c * step;
+    var nl = off <= 1 ? c * step : off >= cw || off >= cw / 2 ? (c + 1) * step : c * step;
+    c = Math.max(0, Math.min(cols - 1, Math.floor((r - 0.5) / step)));
+    off = r - c * step;
+    var nr = off >= cw - 1 || off > cw / 2 ? c * step + cw : c * step - GUT;
+    if (nr - nl < cw - 1) { // (less than a column: the column it is most in)
+      c = Math.max(0, Math.min(cols - 1, Math.floor((l + r) / 2 / step)));
+      nl = c * step;
+      nr = nl + cw;
+    }
+    nl = Math.max(0, Math.round(nl));
+    nr = Math.min(W, Math.round(nr));
+    if (Math.abs(nl - l) < 2 && Math.abs(nr - r) < 2) return;
+    f.style.left = nl + 'px';
+    f.style.width = (nr - nl) + 'px';
+  }
+  // A photo at a box's top, with a column of text beside it but too wide
+  // for the headline to sit there: the headline goes across the top, the
+  // photo under it, its text beside it and on below (the column beside a
+  // photo is not left blank above a headline set under the photo).
+  function headOverPic(box, W, H, cols) {
+    var hd = box.querySelector(':scope > .np-head'), figs = $$(':scope > .np-pic', box);
+    if (!hd || figs.length !== 1 || box.dataset.headTop) return;
+    var f = figs[0], p = rectOf(f), cw = (W - GUT * (cols - 1)) / cols, side = W - p.w;
+    if (p.y >= 4 || side < cw - 1 || (p.w <= W * 0.6 && side - GUT >= W * 0.4)) return;
+    // (Not where a smaller box is set over the top of this one.)
+    var me = rectOf(box), over = false;
+    $$('.np-box', box.parentNode).forEach(function (o) {
+      if (o === box || o.classList.contains('np-empty')) return;
+      var r = rectOf(o);
+      if (r.w * r.h < me.w * me.h && r.x < me.x + me.w && r.x + r.w > me.x && r.y < me.y + p.h + 160 && r.y + r.h > me.y) over = true;
+    });
+    if (over) return;
+    hd.style.cssText = 'left:0;top:0;width:' + W + 'px';
+    fitHead(box, hd, Math.max(1, Math.floor((W + 10) / 150)), Math.round(H * 0.3));
+    var hh = Math.ceil(hd.offsetHeight) + 8, ph = Math.min(p.h, H - hh - LH * 6);
+    if (ph < 60) return;
+    box.dataset.headTop = '1';
+    f.style.top = hh + 'px';
+    f.style.height = ph + 'px';
+  }
+  // The Daily Star edition: a pull quote's box (the Star's plan's) takes the
+  // height its quote needs, in the middle of the room the plan gave it, when
+  // a story's box lies under all of it: the story's text runs above and
+  // below it, no blank round the quote.
+  function fitQuote(box) {
+    var q = box.querySelector('.np-quote');
+    if (!q || box.dataset.fitted) return;
+    box.dataset.fitted = '1';
+    var r = rectOf(box), H = r.h;
+    var under = $$('.np-box.np-k-story', box.parentNode).filter(function (o) {
+      var s = rectOf(o);
+      return o !== box && s.w * s.h > r.w * r.h && s.x <= r.x + 1 && s.x + s.w >= r.x + r.w - 1 && s.y <= r.y + 1 && s.y + s.h >= r.y + r.h - 1;
+    });
+    if (!under.length) return;
+    // It takes whole columns of the story's text: those it lies over most
+    // of, else the one it lies most in (the Star's plan sets it on the
+    // page's columns: across two of the story's it would leave each only
+    // a strip).
+    var s = rectOf(under[0]), cols = +under[0].dataset.cols || 1;
+    if (cols > 1) {
+      var cw = (s.w - GUT * (cols - 1)) / cols, first = -1, last = -1, best = -1, most = 0;
+      for (var c = 0; c < cols; c++) {
+        var x0 = s.x + c * (cw + GUT), ov = Math.min(r.x + r.w, x0 + cw) - Math.max(r.x, x0);
+        if (ov > cw / 2) { if (first < 0) first = c; last = c; }
+        if (ov > most) { most = ov; best = c; }
+      }
+      if (first < 0) first = last = best;
+      if (first >= 0) {
+        r.x = Math.round(s.x + first * (cw + GUT));
+        r.w = Math.round((last - first + 1) * cw + (last - first) * GUT);
+        box.style.left = r.x + 'px';
+        box.style.width = r.w + 'px';
+      }
+    }
+    q.style.position = 'static';
+    var need = Math.ceil(q.offsetHeight) + 6;
+    q.style.position = '';
+    if (need < 30 || need > H - LH * 4) return; // (no room above and below it for two lines: kept)
+    box.style.top = (r.y + Math.round((H - need) / 2)) + 'px';
+    box.style.height = need + 'px';
+  }
   function layBox(box) {
     if (box.dataset.laid) return;
     box.dataset.laid = '1';
@@ -459,6 +562,8 @@
         var t = f.offsetTop;
         if (t > 0 && t <= 40) { f.style.top = '0px'; f.style.height = (f.offsetHeight + t) + 'px'; }
       });
+      snapPic(box, W, cols);
+      headOverPic(box, W, H, cols);
     }
     var pics = $$(':scope > .np-pic', box).map(rectOf);
     var obst = pics.map(function (p) { return { x: p.x - 2, y: p.y - 2, w: p.w + 4, h: p.h + 8 }; });
@@ -535,6 +640,24 @@
     var items = function () {
       var list = box.classList.contains('np-k-jump') ? (jumps[box.dataset.jump] || []).map(function (n) { return n.cloneNode(true); }) : textItems(box.querySelector('.np-src'));
       if (!list.length) return list;
+      // The IN BRIEF column's text is marked brief by brief: should it go
+      // on, the continuation pages head the rest with its brief's headline
+      // (not "In brief"), and it opens that brief's story.
+      // (An older story's brief, dated, that it has no room for whole is
+      // taken out: printed whole or not at all.)
+      if (box.classList.contains('np-k-brief') && !box.classList.contains('np-k-jump')) {
+        var bid = '', btitle = '', older = {}, dropped = box.dataset.dropped ? box.dataset.dropped.split(',') : [];
+        list = list.filter(function (n) {
+          if (n.classList.contains('np-sub') && n.dataset.story) {
+            bid = n.dataset.story;
+            btitle = (n.firstChild && n.firstChild.nodeType === 3 ? n.firstChild.data : n.textContent).trim();
+            if (n.querySelector('.np-dated')) older[bid] = true;
+          } else if (bid) { n.dataset.of = bid; n.dataset.ofTitle = btitle; }
+          return !bid || dropped.indexOf(bid) < 0;
+        });
+        box._olderBriefs = older;
+        if (!list.length) return list;
+      }
       // Its pull quotes (fillBox): spread through its own text.
       if (box._pull && !box.classList.contains('np-k-jump')) {
         var n0 = list.length;
@@ -594,6 +717,20 @@
     var segs = segments(W, H, cols, obst, lh);
     var see = box.querySelector('.np-see');
     var r = pour(box, list, segs);
+    // The IN BRIEF column has no room for an older story's brief whole: it
+    // is taken out, and the column set again.
+    if (EP.ds && r.rest.length && box._olderBriefs && box.classList.contains('np-k-brief')) {
+      var drop = [];
+      r.rest.forEach(function (n) {
+        var id = n.dataset.of || n.dataset.story;
+        if (id && box._olderBriefs[id] && drop.indexOf(id) < 0) drop.push(id);
+      });
+      if (drop.length) {
+        box.dataset.dropped = (box.dataset.dropped ? box.dataset.dropped.split(',') : []).concat(drop).join(',');
+        relay(box);
+        return;
+      }
+    }
     if (see && r.rest.length && segs.length) {
       // It goes on: set again, a line kept at the foot for "SEE PAGE".
       $$(':scope > .np-col', box).forEach(function (c) { c.remove(); });
@@ -691,10 +828,15 @@
         $$('template.np-spare', p).forEach(function (t) {
           if (t.dataset.used || t.dataset.filler) return;
           if (p !== pg && (t.dataset.older || !mayTake(pg.dataset.desk, t.dataset.desk))) return;
+          if (t.dataset.older && box._skip && box._skip.indexOf(t) >= 0) return; // (too long to set here whole)
           cands.push(t);
         });
       });
-      return cands.filter(function (t) { return t.dataset.desk === pg.dataset.desk; })[0] || cands[0] || null;
+      // The day's stories first (the page's desk's, then another's it may
+      // take), then an older one of the page's (set in room the day's
+      // leave: fillRoom).
+      var pick = function (l) { return l.filter(function (t) { return t.dataset.desk === pg.dataset.desk; })[0] || l[0] || null; };
+      return pick(cands.filter(function (t) { return !t.dataset.older; })) || pick(cands);
     }
     // (The copy's own edition: the day's stories first, then an older one.)
     for (var pass = 0; pass < (anyPage === 'all' ? 2 : 1); pass++) {
@@ -725,9 +867,46 @@
   function fillBox(box, anyPage) {
     var story = box.classList.contains('np-k-story'), jump = box.classList.contains('np-k-jump');
     if (!(story || jump || box.classList.contains('np-k-brief')) || !fits(box) || emptyShare(box) < 0.04) return;
-    if (EP.ds && box.classList.contains('np-k-brief')) return; // IN BRIEF prints its own stories, whole
+    if (EP.ds && box.classList.contains('np-k-brief')) { // IN BRIEF prints its stories whole
+      fillBrief(box);
+      if (anyPage === 'all') growType(box, DS_TYPE_MAX);
+      return;
+    }
     box.dataset.grow = '1';
     try { fillBoxNow(box, anyPage, story, jump); } finally { delete box.dataset.grow; }
+  }
+  // The Daily Star's IN BRIEF column with room left takes its page's older
+  // stories (dated) that no box took, each whole or not at all, the
+  // shortest first.
+  function fillBrief(box) {
+    var src = box.querySelector(':scope > .np-src'), pg = box.closest('.np-page');
+    if (!src || !pg) return;
+    var len = function (t) { var s = t.content.querySelector('.np-src'); return s ? s.textContent.length : 0; };
+    var cands = $$('template.np-spare[data-older]', pg).filter(function (t) { return !t.dataset.used; });
+    cands.sort(function (a, b) { return len(a) - len(b); });
+    for (var i = 0; i < cands.length && fits(box) && emptyShare(box) >= 0.12; i++) {
+      var t = cands[i], h = t.content.querySelector('.np-stackhead h4'), d = t.content.querySelector('.np-stackhead .np-dated');
+      var h4 = document.createElement('h4');
+      h4.dataset.story = t.dataset.story;
+      h4.textContent = h ? h.textContent.trim() : '';
+      if (d) {
+        var sp = document.createElement('span');
+        sp.className = 'np-dated';
+        sp.textContent = d.textContent.trim();
+        h4.appendChild(document.createTextNode(' '));
+        h4.appendChild(sp);
+      }
+      var added = [h4];
+      $$(':scope > *', t.content.querySelector('.np-src')).forEach(function (n) { added.push(n.cloneNode(true)); });
+      added.forEach(function (n) { src.appendChild(n); });
+      relay(box);
+      if (!fits(box) || (box.dataset.dropped || '').split(',').indexOf(t.dataset.story) >= 0) {
+        added.forEach(function (n) { n.remove(); }); // (not whole here: taken out again)
+        relay(box);
+        continue;
+      }
+      t.dataset.used = '1';
+    }
   }
   function fillBoxNow(box, anyPage, story, jump) {
     if (anyPage && box.dataset.ts && !(EP.ds && +box.dataset.ts < 1)) { // set again from plain type (not a story set smaller to fit)
@@ -757,7 +936,7 @@
     }
     if (pics.length) {
       var pic = pics.reduce(function (a, b) { return a.offsetWidth * a.offsetHeight >= b.offsetWidth * b.offsetHeight ? a : b; });
-      var lo = pic.offsetHeight, hi = Math.min(H * 0.75, pic.offsetWidth + 10);
+      var lo = pic.offsetHeight, hi = Math.min(H * 0.75, pic.offsetWidth + 10, H - pic.offsetTop - LH * 4);
       // A photo set below the box's top does not grow down over its
       // headline set under it (where a smaller box set over this one's top
       // puts the headline: it does not move with the photo).
@@ -784,21 +963,24 @@
       if (emptyShare(box) < 0.04) return;
     }
     if (story || jump || box.classList.contains('np-k-brief')) {
-      for (var n = 0; n < 10 && fits(box) && emptyShare(box) >= 0.12; n++) {
+      for (var n = 0; n < 24 && fits(box) && emptyShare(box) >= 0.12; n++) {
         var t = nextSpare(box, anyPage);
         if (!t) break;
         t.dataset.used = '1';
         box._stack = (box._stack || []).concat([t]);
         relay(box);
         if (!fits(box) && (EP.ds || !showsText(box, t))) {
-          // The Daily Star edition: a story set under another that does not
-          // fit goes on in the continuation pages ("SEE PAGE"), as the paper
-          // runs a story into a page's gap, when its headline and first
-          // lines show here (an older story only so to fill the last gaps).
-          if (EP.ds && box.querySelector('.np-see') && showsText(box, t) && (!t.dataset.filler || anyPage === 'all')) break;
+          // The Daily Star edition: a story of the day set under another
+          // that does not fit goes on in the continuation pages ("SEE
+          // PAGE"), as the paper runs a story into a page's gap, when its
+          // headline and first lines show here.
+          if (EP.ds && !t.dataset.older && box.querySelector('.np-see') && showsText(box, t) && (!t.dataset.filler || anyPage === 'all')) break;
           box._stack.pop();
           delete t.dataset.used;
           relay(box);
+          // An older story is set whole or not at all: a shorter one is
+          // tried in its place.
+          if (EP.ds && t.dataset.older) { (box._skip = box._skip || []).push(t); continue; }
           break;
         }
       }
@@ -857,6 +1039,38 @@
         if (!ok) break;
       }
     }
+    // Last, a Daily Star box still with room (no story short enough to set
+    // under its own whole; a feature its photo and pull quotes do not fill):
+    // its type larger, the most that still fits.
+    if (EP.ds && anyPage === 'all') growType(box, DS_TYPE_MAX);
+  }
+  // The largest the Daily Star edition sets a box's type to fill its room
+  // (1.2 by fillBox's first try; up to this when nothing else fills it).
+  var DS_TYPE_MAX = 1.4;
+  function growType(box, top) {
+    top = top || 1.4;
+    if (!fits(box) || emptyShare(box) < 0.05) return;
+    var lo = +(box.dataset.ts || 1), hi = top;
+    if (hi <= lo + 0.02) return;
+    // (In the IN BRIEF column, larger type must not cost it an older brief:
+    // a size that drops one does not fit.)
+    var d0 = box.dataset.dropped || '';
+    var set = function (t) { box.dataset.ts = t; box.style.setProperty('--ts', t); relay(box); };
+    var ok = function () {
+      if ((box.dataset.dropped || '') !== d0) {
+        if (d0) box.dataset.dropped = d0; else delete box.dataset.dropped;
+        return false;
+      }
+      return fits(box);
+    };
+    set(hi);
+    if (ok()) return;
+    for (var k = 0; k < 6; k++) {
+      var m = (lo + hi) / 2;
+      set(m);
+      if (ok()) lo = m; else hi = m;
+    }
+    set(lo);
   }
   // A story's pull quotes: sentences of its own text (not its first
   // paragraph's), of 50 to 170 characters, those quoting someone first; two
@@ -920,6 +1134,7 @@
     var mark = function (name) { jobs.push(function () { times[name] = Date.now() - t0; }); };
     var own = pages.map(function (p) {
       var list = [function () {
+        if (EP.ds) $$('.np-box.np-k-quote', p).forEach(fitQuote);
         // A smaller box set over a bigger one shows above it.
         $$('.np-box', p).forEach(function (b) { b.style.zIndex = Math.max(1, 2000 - Math.round(b.offsetWidth * b.offsetHeight / 500)); });
         rules(p);
@@ -951,7 +1166,7 @@
       pages.forEach(function (p) {
         jobs.push(function () {
           $$('.np-box', p).forEach(function (b) {
-            if (fits(b) && emptyShare(b) >= 0.12) {
+            if (fits(b) && emptyShare(b) >= (EP.ds ? 0.05 : 0.12)) {
               try { fillBox(b, anyPage); } catch (e) { (window.EPerrors = window.EPerrors || []).push(String(e && e.stack || e)); }
             }
           });
@@ -1092,6 +1307,12 @@
     f.fillers.forEach(function (x) { keep[x.fk] = true; });
     var left = pourRun(boxes, all(keep), 1);
     var filler = function (n) { return !!(n.dataset && keep[n.dataset.fk]); };
+    // An older story cut short is taken out, and those after it are tried
+    // in its place (a shorter one may fit whole).
+    for (var tries = 0; tries < 8 && left.length && left.every(filler); tries++) {
+      delete keep[left[0].dataset.fk];
+      left = pourRun(boxes, all(keep), 1);
+    }
     if (left.length && left.every(filler)) {
       var cut = false;
       f.fillers.forEach(function (x) { if (x.fk === left[0].dataset.fk) cut = true; if (cut) delete keep[x.fk]; });
@@ -1216,6 +1437,9 @@
     var seen = {}, out = [];
     $$('[data-story]', pages[n - 1]).forEach(function (s) {
       if (s.tagName === 'TEMPLATE' && s.dataset.filler) return; // listed where it is printed, if it is
+      if (s.tagName === 'TEMPLATE' && s.dataset.older && !s.dataset.used) return; // an older story no box held whole: not printed
+      var bx = s.closest && s.closest('.np-box[data-dropped]');
+      if (bx && bx.dataset.dropped.split(',').indexOf(s.dataset.story) >= 0) return; // (an older brief IN BRIEF had no room for)
       var id = s.dataset.story;
       if (id && !seen[id]) { seen[id] = true; out.push(id); }
     });
@@ -2372,6 +2596,13 @@
       .then(function (r) { return r.status === 200 ? r.json() : null; }) // (204: none)
       .catch(function () { return null; });
   }
+  // The paper's faces the pages are set in, loaded (true), or not all.
+  var FACES = ['9.2px Tinos', '700 9.2px Tinos', '400 16px "DS Denton"', '700 16px "DS Denton"', '300 16px "DS Denton"'];
+  function facesIn() {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve(true);
+    return Promise.all(FACES.map(function (f) { return document.fonts.load(f).catch(function () { return []; }); }))
+      .then(function () { return FACES.every(function (f) { return document.fonts.check(f); }); });
+  }
   // The night's pre-setting (EP.keep: the page was asked for with its token)
   // gives the server the pages as set here; EP.kept says how it went.
   function keepOnServer(list) {
@@ -2413,7 +2644,12 @@
         });
       }
       thumbs(); // the pages' pictures as they come, until they are set
-      return Promise.race([fontsIn, new Promise(function (r) { setTimeout(r, 3000); })]).then(function () {
+      // (A reader's browser waits three seconds at most for the paper's
+      // faces; the night's pre-setting waits for them whatever it takes, and
+      // keeps nothing set without them: pages set in a stand-in face would
+      // run over in every reader's browser.)
+      var faces = EP.keep ? fontsIn.then(facesIn) : Promise.race([fontsIn, new Promise(function (r) { setTimeout(r, 3000); })]);
+      return faces.then(function (ok) {
         setting = true;
         body.classList.add('ep-setting'); // (set quietly: no note of how far)
         setPages(function () {
@@ -2423,7 +2659,10 @@
               markHeights();
               var list = asKept();
               laid.put({ at: Date.now(), pages: list });
-              if (EP.keep) keepOnServer(list);
+              if (EP.keep) {
+                if (ok === false) EP.kept = 'error: the paper\'s faces did not load';
+                else keepOnServer(list);
+              }
             } catch (e) { if (EP.keep) EP.kept = 'error ' + e; }
           }, 0);
         });

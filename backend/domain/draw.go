@@ -52,6 +52,37 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 			d.Title = p.Title
 		}
 		d.Boxes, d.Spares = fillBoxes(lp, d.Stories)
+		// Older stories set in the room the day's leave (fillRoom), the
+		// shortest first: in the IN BRIEF column as long as it holds them
+		// whole, then under the stories (spares, none with a box of its own).
+		var under []Article
+		for _, id := range p.Under {
+			if a, ok := byID[id]; ok {
+				under = append(under, a)
+			}
+		}
+		sort.SliceStable(under, func(i, j int) bool { return textLen(under[i]) < textLen(under[j]) })
+		for bi := range d.Boxes {
+			bx := &d.Boxes[bi]
+			if bx.Kind != "brief" || len(under) == 0 {
+				continue
+			}
+			room := int(float64(bx.W*bx.H) * textPerArea * 0.9)
+			for _, a := range bx.Briefs {
+				room -= textLen(a) + dsHeadChars
+			}
+			for len(bx.Briefs) < 6 && len(under) > 0 && textLen(under[0])+dsHeadChars <= room {
+				room -= textLen(under[0]) + dsHeadChars
+				bx.Briefs = append(bx.Briefs, under[0])
+				d.Stories = append(d.Stories, under[0])
+				under = under[1:]
+			}
+			bx.Has = len(bx.Briefs) > 0
+		}
+		for _, a := range under {
+			d.Stories = append(d.Stories, a)
+			d.Spares = append(d.Spares, a)
+		}
 		if d.No == 1 && d.Group == "" {
 			d.underTeasers()
 		}

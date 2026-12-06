@@ -105,8 +105,7 @@ func (v *Viewer) Draw(date string, pages []domain.EditionPage) ([]domain.DrawnPa
 	}
 	var ids []string
 	for _, p := range pages {
-		ids = append(ids, p.Stories...)
-		ids = append(ids, p.Fillers...)
+		ids = append(ids, p.PrintedOn()...)
 	}
 	byID := v.Stories(ids, date)
 	d := drawnEdition{ids: ids}

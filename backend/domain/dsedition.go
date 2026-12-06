@@ -11,7 +11,7 @@ import (
 // dsEditionLayout is the version of these rules: an edition made by older
 // ones is laid out again (the day's at once, those of the days before one a
 // minute: usecase relayOld).
-const DSEditionLayout = 21
+const DSEditionLayout = 25
 
 // dsEditionsTable keeps the Daily Star editions, apart from the editions of
 // the copy's own (or the hosted site's) e-paper.
@@ -249,7 +249,14 @@ func (b *dsBuilder) measure(p EditionPage) dsFit {
 
 // dsFull is when a page drawn holds about all it can: less room left than a
 // tenth of its text's (and at least 600 characters).
-func dsFull(f dsFit) bool { return f.free-f.spare <= max(600, f.room/10) }
+func dsFull(f dsFit) bool { return f.left() <= max(600, f.room/10) }
+
+// left is the room a page's boxes leave that its stories set under others
+// (the day's, and the older ones that fill a page's room) do not take.
+func (f dsFit) left() int { return f.free - min(f.free, f.spare+f.under) }
+
+// used is the text a page drawn holds: its room but what is left.
+func (f dsFit) used() int { return f.room - f.left() }
 
 // dsTooMuch is when a page drawn has more text than it holds by more than a
 // quarter of its room (what goes on in the continuation pages).
@@ -368,7 +375,7 @@ func (b *dsBuilder) deskPages(desk, group string, plans []planRef, max int) []Ed
 func (b *dsBuilder) joinLast(out []EditionPage) []EditionPage {
 	for n := len(out); n >= 2; n = len(out) {
 		f := b.measure(out[n-1])
-		if used := f.room - f.free + min(f.spare, f.free); f.room > 0 && used*2 >= f.room {
+		if f.room > 0 && f.used()*2 >= f.room {
 			break
 		}
 		out[n-2].Stories = append(out[n-2].Stories, out[n-1].Stories...)
@@ -387,7 +394,7 @@ func (b *dsBuilder) lend(to string, plans []planRef, from string, keep int) {
 		return
 	}
 	p := dsPage(to, "", plans[0], b.byDesk[to])
-	if f := b.measure(p); f.room == 0 || dsFull(f) || (f.room-f.free+min(f.spare, f.free))*10 >= f.room*7 {
+	if f := b.measure(p); f.room == 0 || dsFull(f) || f.used()*10 >= f.room*7 {
 		return
 	}
 	cands := append([]DSStory{}, b.byDesk[from][keep:]...)
@@ -474,7 +481,7 @@ func (b *dsBuilder) fitOlder(pages []EditionPage) {
 			// (One set under another, or a kept one a longer story takes the
 			// box of, only with a fifth of the page's room left besides: else
 			// it might find none.)
-			if f.room == 0 || f.over > 0 || (len(f.spares) > spares && (f.free-f.spare)*5 < f.room) {
+			if f.room == 0 || f.over > 0 || (len(f.spares) > spares && f.left()*5 < f.room) {
 				rest = append(rest, s)
 				continue
 			}
@@ -488,6 +495,162 @@ func (b *dsBuilder) fitOlder(pages []EditionPage) {
 		p.Stories = append([]string{}, kept...)
 		b.older[p.Desk] = rest
 	}
+}
+
+// dsRoomFrom is how many of its desks' latest older stories a page with room
+// may take from.
+const dsRoomFrom = 24
+
+// roomDesks are the desks whose older stories a page with room may print:
+// its own desk's; the back page's, the Bangladesh desks'; the editorial
+// page's, the editorials' and op-eds'. The front page, the photo page and
+// the continuation pages take none.
+func roomDesks(p EditionPage) []string {
+	switch {
+	case p.Cont, p.Layout == DSPhotosKey, p.Desk == "", p.Desk == "front", p.Desk == DeskPhoto:
+		return nil
+	case p.Desk == "back":
+		return []string{DeskNational, DeskCity, DeskDistrict}
+	case p.Desk == DeskEditorial:
+		return []string{DeskEditorial, DeskOpinion}
+	}
+	return []string{p.Desk}
+}
+
+// takeOlder takes the latest older stories of desks, at most n, out of the
+// desks' lists (none is printed twice), the latest first.
+func (b *dsBuilder) takeOlder(desks []string, n int) []DSStory {
+	var all []DSStory
+	for _, d := range desks {
+		all = append(all, b.older[d]...)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].PublishedAt.After(all[j].PublishedAt) })
+	if len(all) > n {
+		all = all[:n]
+	}
+	taken := map[string]bool{}
+	for _, s := range all {
+		taken[s.ID.String()] = true
+	}
+	for _, d := range desks {
+		var rest []DSStory
+		for _, s := range b.older[d] {
+			if !taken[s.ID.String()] {
+				rest = append(rest, s)
+			}
+		}
+		b.older[d] = rest
+	}
+	return all
+}
+
+// putBack returns older stories not printed to their desks' lists.
+func (b *dsBuilder) putBack(list []DSStory) {
+	for _, s := range list {
+		b.older[s.Desk] = append(b.older[s.Desk], s)
+	}
+	for d := range b.older {
+		l := b.older[d]
+		sort.SliceStable(l, func(i, j int) bool { return l[i].PublishedAt.After(l[j].PublishedAt) })
+	}
+}
+
+// fillRoom leaves no page with room it does not fill: a page whose stories
+// of the day (and those the other news pages had no room for: topUp) leave
+// room takes its desks' latest older stories, dated (roomDesks): the boxes
+// no story of the day took take those they hold whole, the shortest first,
+// each the next biggest box; then more are set under the stories in the
+// room their boxes leave (Under): half again what that room seems to hold,
+// and on every page a share of its room at least (the page as the browser
+// sets it may have room this measure does not see: a feature's photo
+// smaller, its headline shorter). epaper.js sets those that fit whole, the
+// day's stories first, and prints no other. The day's stories keep the
+// biggest boxes (fillBoxes). (Business on a Saturday has one story of
+// Friday's: the desk's latest fill its pages.)
+func (b *dsBuilder) fillRoom(pages []EditionPage, older bool) {
+	for i := range pages {
+		p := &pages[i]
+		desks := roomDesks(*p)
+		if len(desks) == 0 || p.Older != older {
+			continue
+		}
+		f := b.measure(*p)
+		if f.room == 0 {
+			continue
+		}
+		cands := b.takeOlder(desks, dsRoomFrom)
+		sort.SliceStable(cands, func(i, j int) bool { return cands[i].Chars < cands[j].Chars })
+		var under, rest []DSStory
+		full := dsFull(f)
+		for _, s := range cands {
+			if full {
+				under = append(under, s)
+				continue
+			}
+			q := *p
+			q.Stories = append(append([]string{}, p.Stories...), s.ID.String())
+			g := b.measure(q)
+			if g.over > f.over || len(g.spares) > len(f.spares) {
+				under = append(under, s) // (no box of its own holds it whole)
+				continue
+			}
+			p.Stories, f = q.Stories, g
+			full = dsFull(g)
+		}
+		need := max(f.left()*3/2, f.room/dsRoomShare)
+		for _, s := range under {
+			if need <= 0 {
+				rest = append(rest, s)
+				continue
+			}
+			p.Under = append(p.Under, s.ID.String())
+			need -= s.Chars + dsHeadChars
+		}
+		b.putBack(rest)
+	}
+}
+
+// dsRoomShare: a page's older stories set under others (Under) are, at the
+// least, a fourth of its room.
+const dsRoomShare = 4
+
+// endFillers gives the last of a run of continuation pages its desks' latest
+// older stories, dated (Fillers), a fifth more than a page holds: epaper.js
+// sets after everything of the day those that fit whole, so the last page
+// ends full, and prints no other.
+func (b *dsBuilder) endFillers(c []EditionPage, desks []string, group string) {
+	if len(c) == 0 {
+		return
+	}
+	last := &c[len(c)-1]
+	need := dsContRoom(group) * 6 / 5
+	var rest []DSStory
+	for _, s := range b.takeOlder(desks, dsRoomFrom) {
+		if need <= 0 {
+			rest = append(rest, s)
+			continue
+		}
+		last.Fillers = append(last.Fillers, s.ID.String())
+		need -= s.Chars + dsHeadChars
+	}
+	b.putBack(rest)
+}
+
+// dsBusinessPages is how many pages the Business supplement has every day,
+// as the paper prints it: its front, two inside pages, its back.
+const dsBusinessPages = 4
+
+// fourPages gives the Business supplement its four pages: a day its stories
+// fill fewer (a Saturday's, of a Friday's two or three), the rest of its
+// plans' (an inside page, the back) print the desk's latest older stories,
+// dated, as a desk with nothing new does (fitOlder, fillRoom).
+func (b *dsBuilder) fourPages(pages []EditionPage, desk, group string, plans []planRef) []EditionPage {
+	for i := len(pages); i < dsBusinessPages && i < len(plans); i++ {
+		p := dsPage(desk, group, plans[i], nil)
+		p.Older = true
+		pages = append(pages, p)
+	}
+	return pages
 }
 
 // editorialPage is the editorial page: the day's editorials (else the
@@ -630,7 +793,8 @@ type dsFit struct {
 	over, free int
 	spares     []string
 	room       int // the text its story and IN BRIEF boxes hold
-	spare      int // the spares' text, with their headlines
+	spare      int // the spares' text, with their headlines (the day's stories set under others: may go on)
+	under      int // the older stories' set under others (whole, or not at all: they go on nowhere)
 }
 
 // dsMeasure draws pages as the e-paper draws them and tells, for each, about
@@ -679,15 +843,21 @@ func dsMeasure(date string, pages []EditionPage, byID map[string]Article) ([]dsF
 				free += room - n
 			}
 		}
+		under := 0
 		for _, a := range d.Spares {
-			spare += textLen(a) + dsHeadChars
+			if a.Dated != "" { // (an older story: set whole where it fits, else not at all)
+				under += textLen(a) + dsHeadChars
+			} else {
+				spare += textLen(a) + dsHeadChars
+			}
 			fits[i].spares = append(fits[i].spares, a.ID.String())
 		}
-		// (A spare set in a box's room goes on with its rest there; about
-		// a tenth of that room stays empty.)
+		// (A spare of the day set in a box's room goes on with its rest
+		// there; about a tenth of that room stays empty.)
 		fits[i].over = rest + max(0, spare-free*9/10)
 		fits[i].free = free
 		fits[i].spare = spare
+		fits[i].under = under
 	}
 	return fits, shown
 }
@@ -819,6 +989,9 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 			plans = append(plans, b.plans.edition("Campus")...)
 		}
 		pages := pagesOf(sp.desk, sp.group, plans)
+		if sp.desk == DeskBusiness {
+			pages = b.fourPages(pages, sp.desk, sp.group, plans)
+		}
 		for i := range pages {
 			pages[i].Group = sp.group
 		}
@@ -856,9 +1029,15 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 	for _, s := range append(append([]DSStory{}, stories...), older...) {
 		chars[s.ID.String()] = s.Chars
 	}
-	b.fitOlder(all)
 	fits, _ := dsMeasure(date, all, byID)
 	b.topUp(all, fits, chars)
+	// Room left: on the pages of the day's stories, their desks' latest
+	// older stories; then the pages of older stories (a desk with nothing
+	// new, Business's added pages) take theirs whole, and what room they
+	// leave, more.
+	b.fillRoom(all, false)
+	b.fitOlder(all)
+	b.fillRoom(all, true)
 	fits, shown := dsMeasure(date, all, byID)
 	// The photo page: the day's photographs no other page shows, the most
 	// counted stories' first, then those shown; photographs before a
@@ -887,8 +1066,9 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 
 	// The continuation pages: the front page's after it, the Dhaka Edition's
 	// others before the Sport page (one run through them all, in the pages'
-	// order), each supplement's at its end. Room left on the last is taken by
-	// slightly larger type (epaper.js), not by older stories. A supplement
+	// order), each supplement's at its end. Room left on the last takes its
+	// desks' latest older stories that fit whole (endFillers), then slightly
+	// larger type (epaper.js). A supplement
 	// with less to go on than six tenths of a page (a weekly's few stories)
 	// has none of its own: it goes on in the Dhaka Edition's, after its own
 	// (dsContinue), not on a page mostly empty.
@@ -912,6 +1092,7 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		nFront = min(n, max(1, int(math.Round(float64(frontOver)/float64(room)))))
 	}
 	conts := dsContPages("", n)
+	b.endFillers(conts, []string{DeskNational, DeskCity, DeskDistrict}, "")
 	out := append([]EditionPage{}, all[:nf]...)
 	out = append(out, conts[:nFront]...)
 	out = append(out, all[nf:nf+ni]...)
@@ -924,6 +1105,7 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		var c []EditionPage
 		if ownConts[k] {
 			c = dsContPages(sp.group, dsContCount(suppOver[k], dsContRoom(sp.group)))
+			b.endFillers(c, []string{sp.desk}, sp.group)
 		}
 		// The supplement's back page ends it: its inside pages, then the
 		// continuation pages, then BIZBACK.

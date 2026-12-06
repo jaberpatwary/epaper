@@ -321,6 +321,8 @@ body.ep-sticky .ep-clip-tools { top: 70px; }
 .np-col p.np-first, .np-col p.np-cont { text-indent: 0; }
 .np-col p.np-split { text-align-last: justify; }
 .np-col p.np-sub { font-weight: 700; text-indent: 0; }
+/* An older story's headline in the IN BRIEF column: its date under it. */
+.np-col p.np-sub > .np-dated { display: block; margin: 1px 0 1px !important; font-weight: 700; text-align: left; }
 .np-col p.np-bold { font-weight: 700; }
 .np-see { position: absolute; font: 700 6.6px/9.8px var(--body); text-align: right; text-transform: uppercase; letter-spacing: .02em; }
 /* "SEE PAGE 23 COL 4" turns to the story's rest, "FROM PAGE 5" back to its

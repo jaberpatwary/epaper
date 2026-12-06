@@ -73,4 +73,15 @@ type EditionPage struct {
 	// may print whole after everything of the day, should they have room
 	// left (epaper.js prints only those that fit, so no page ends half empty).
 	Fillers []string `json:"fillers,omitempty"`
+	// Under are the desk's older stories, dated, set under its stories of
+	// the day in the room their boxes leave, none in a box of its own (a
+	// page its day's stories fill little of: fillThin); epaper.js sets those
+	// that fit whole.
+	Under []string `json:"under,omitempty"`
+}
+
+// PrintedOn are the stories a page prints: its own, those set under them,
+// the older ones it may end on.
+func (p EditionPage) PrintedOn() []string {
+	return append(append(append([]string{}, p.Stories...), p.Under...), p.Fillers...)
 }
