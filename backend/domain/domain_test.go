@@ -572,9 +572,10 @@ func TestLayoutDSEdition(t *testing.T) {
 		// the run's desks' (endFillers).
 		lastCont := p.Cont && (i == len(pages)-1 || !pages[i+1].Cont || pages[i+1].Group != p.Group)
 		for _, id := range p.Fillers {
-			runDesks := map[string]bool{DeskNational: p.Group == "", DeskCity: p.Group == "", DeskDistrict: p.Group == "",
-				DeskBusiness: p.Group == "Business"}
-			if day1[id] || !lastCont || !runDesks[olderDesk[id]] {
+			runDesks := map[string][]string{"": {DeskNational, DeskCity, DeskDistrict},
+				dsMoreNews: {DeskNational, DeskCity, DeskDistrict, DeskWorld}, dsMoreSport: {DeskSports}, dsFeatures: dsWeeklyDesks,
+				"Business": {DeskBusiness}, "Rising Star": {DeskYouth}, "Lifestyle": {DeskLifestyle}}[p.Group]
+			if day1[id] || !lastCont || !slices.Contains(runDesks, olderDesk[id]) {
 				t.Errorf("page %d (%s, cont %v) ends on a story of the %s desk", p.No, p.Name, p.Cont, olderDesk[id])
 			}
 			placed[id]++
@@ -1144,5 +1145,162 @@ func TestDSBusinessFourPages(t *testing.T) {
 		if f.room == 0 || f.used()*10 < f.room*7 {
 			t.Errorf("Business page %d (%s) holds %d characters, room for %d", i+1, biz[i].Name, f.used(), f.room)
 		}
+	}
+}
+
+// keepDhaka sends the Dhaka Edition's stories it has no continuation pages
+// for to the sections after it: the least counted of the page that sends on
+// the most, of a desk with pages there (not an editorial), not the front's or
+// the back's (outside lo:hi), every page keeping a story; until what the
+// pages send on fills no more continuation pages than allowed.
+func TestKeepDhaka(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, Dhaka)
+	key := newsKey(t)
+	b := &dsBuilder{date: day.Format("2006-01-02"), byID: map[string]Article{}, day: map[string]DSStory{}}
+	n := 0
+	page := func(desk string, k int) EditionPage {
+		p := EditionPage{Desk: desk, Layout: key}
+		for i := 0; i < k; i++ {
+			n++
+			s := dsTestStory(n, desk, day.Add(-time.Duration(n)*time.Minute), 6000+(n*733)%4000, false)
+			s.Score = float64((n*7)%10) / 10
+			b.byID[s.ID.String()] = s.Article(day)
+			b.day[s.ID.String()] = s
+			p.Stories = append(p.Stories, s.ID.String())
+		}
+		return p
+	}
+	// The front page, three news pages (one of editorials), the back page:
+	// two news pages of long stories, many more than their boxes hold.
+	pages := []EditionPage{page(DeskNational, 2), page(DeskNational, 9), page(DeskEditorial, 2), page(DeskWorld, 8), page(DeskNational, 2)}
+	before := make([][]string, len(pages))
+	for i, p := range pages {
+		before[i] = append([]string{}, p.Stories...)
+	}
+	var moved []DSStory
+	b.keepDhaka(pages, 1, 4, 2, func(s DSStory) bool { moved = append(moved, s); return true })
+	sent := 0
+	for _, p := range pages {
+		sent += b.measure(p).onward
+	}
+	if dsContCount(sent, dsContRoom("")) > 2 {
+		t.Errorf("the pages still send on %d characters: %d continuation pages", sent, dsContCount(sent, dsContRoom("")))
+	}
+	if len(moved) == 0 {
+		t.Fatal("no story moved")
+	}
+	for _, i := range []int{0, 2, 4} {
+		if !slices.Equal(pages[i].Stories, before[i]) {
+			t.Errorf("page %d (%s) gave stories away", i+1, pages[i].Desk)
+		}
+	}
+	for i, p := range pages {
+		if len(p.Stories) == 0 {
+			t.Errorf("page %d left with no story", i+1)
+		}
+	}
+	// Each story sent away was its page's least counted of those still there.
+	gone := map[string]bool{}
+	for _, s := range moved {
+		gone[s.ID.String()] = true
+	}
+	for i, p := range pages {
+		for _, id := range p.Stories {
+			for _, s := range moved {
+				if slices.Contains(before[i], s.ID.String()) && b.day[id].Score < s.Score {
+					t.Errorf("page %d keeps %s (counted %.1f) but sent away %s (%.1f)", i+1, b.day[id].Title, b.day[id].Score, s.Title, s.Score)
+				}
+			}
+		}
+	}
+	t.Logf("%d stories sent to the sections, the pages send on %d characters", len(moved), sent)
+}
+
+// The Dhaka Edition has no more than DSDhakaMost pages, its continuation
+// pages counted, on a day of much long news: the paper's own pages in the
+// paper's order (each desk's first, the national desk's first two, Sport's),
+// its continuation pages holding what they send on; the desks' further
+// pages, Sport's and the weekly desks' are in the sections after it. Every
+// story of the day is printed once; the front page counts no section among
+// the paper's pages.
+func TestDSDhakaEditionAtMost(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, Dhaka)
+	at := day.AddDate(0, 0, -1).Add(8 * time.Hour)
+	var stories []DSStory
+	ranks := map[string]DSRank{}
+	n := 0
+	for _, d := range []struct {
+		desk       string
+		k, longest int
+	}{{DeskNational, 45, 9000}, {DeskCity, 10, 5000}, {DeskDistrict, 30, 6000}, {DeskWorld, 25, 7000}, {DeskSports, 30, 6000},
+		{DeskArts, 9, 4000}, {DeskOpinion, 6, 9000}, {DeskEditorial, 2, 3000}, {DeskSlowReads, 3, 12000}, {DeskLaw, 2, 5000},
+		{DeskTech, 6, 4000}, {DeskBusiness, 20, 5000}, {DeskYouth, 3, 4000}, {DeskLifestyle, 3, 4000}} {
+		for i := 0; i < d.k; i++ {
+			n++
+			s := dsTestStory(n, d.desk, at.Add(time.Duration(n)*time.Minute), 2000+(n*1931)%(d.longest-1500), n%2 == 0)
+			ranks[s.URL] = DSRank{URL: s.URL, Score: float64(n%5) / 5}
+			stories = append(stories, s)
+		}
+	}
+	pages := LayoutDSEdition(stories, nil, ranks, day, DSPicks{})
+	byID := map[string]Article{}
+	for _, s := range stories {
+		byID[s.ID.String()] = s.Article(day)
+	}
+	groups := map[string]int{}
+	var own, desks []string
+	var dhaka []EditionPage
+	conts := 0
+	placed := map[string]int{}
+	for _, p := range pages {
+		groups[p.Group]++
+		if p.Group == "" {
+			if p.Cont {
+				conts++
+			} else {
+				own = append(own, p.Name)
+				desks = append(desks, p.Desk)
+				dhaka = append(dhaka, p)
+			}
+		}
+		if slices.Contains(dsWeeklyDesks, p.Desk) && p.Group != dsFeatures {
+			t.Errorf("page %d (%s) of a weekly desk in %q", p.No, p.Name, p.Group)
+		}
+		if p.Layout != DSPhotosKey {
+			for _, id := range append(append([]string{}, p.Stories...), p.Under...) {
+				placed[id]++
+			}
+		}
+	}
+	t.Logf("Dhaka Edition: %s, %d continuation pages; sections %v", strings.Join(own, " "), conts, groups)
+	if groups[""] > DSDhakaMost {
+		t.Errorf("the Dhaka Edition has %d pages: more than %d", groups[""], DSDhakaMost)
+	}
+	want := []string{"front", DeskNational, DeskCity, DeskDistrict, DeskWorld, DeskEditorial, DeskOpinion, DeskArts, DeskNational, DeskSports, "back"}
+	if !slices.Equal(desks, want) {
+		t.Errorf("the Dhaka Edition's own pages are the desks' %v, want %v", desks, want)
+	}
+	for _, g := range []string{dsMoreNews, dsMoreSport, dsFeatures} {
+		if groups[g] == 0 {
+			t.Errorf("no %s section", g)
+		}
+	}
+	for _, s := range stories {
+		if placed[s.ID.String()] != 1 {
+			t.Errorf("%s (%s) is on %d pages", s.Title, s.Desk, placed[s.ID.String()])
+		}
+	}
+	// What the Dhaka Edition's pages send on, its continuation pages hold.
+	fits, _ := dsMeasure(day.Format("2006-01-02"), dhaka, byID)
+	sent := 0
+	for _, f := range fits {
+		sent += f.onward
+	}
+	if need := dsContCount(sent, dsContRoom("")); need > conts {
+		t.Errorf("the Dhaka Edition sends on %d characters, for %d continuation pages: it has %d", sent, need, conts)
+	}
+	drawn, _, _ := DrawPagesWith(day.Format("2006-01-02"), pages, byID, DSPlanByKey, true)
+	if line, paper := PagesLine(drawn), groups[""]+groups["Business"]; !strings.HasPrefix(line, fmt.Sprintf("%d PAGES PLUS RISING STAR", paper)) {
+		t.Errorf("the front page says %q: want the Dhaka Edition's and Business's %d pages, plus Rising Star", line, paper)
 	}
 }

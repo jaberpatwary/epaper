@@ -689,13 +689,15 @@ func Caption(a Article) string {
 }
 
 // pagesLine is the front page's count of pages and its supplement: "16 PAGES
-// PLUS LIFE STYLE: TK 15.00".
+// PLUS LIFE STYLE: TK 15.00". (The Daily Star edition's sections after the
+// Dhaka Edition, the e-paper's own, are not the paper's: not counted.)
 func PagesLine(pages []DrawnPage) string {
 	n, plus := 0, ""
 	for _, p := range pages {
-		switch p.Group {
-		case "", "Business":
+		switch {
+		case p.Group == "", p.Group == "Business":
 			n++
+		case DSSection(p.Group):
 		default:
 			if plus == "" {
 				plus = map[string]string{"Lifestyle": "LIFE STYLE"}[p.Group]

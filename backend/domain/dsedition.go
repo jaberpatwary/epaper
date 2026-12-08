@@ -11,7 +11,7 @@ import (
 // dsEditionLayout is the version of these rules: an edition made by older
 // ones is laid out again (the day's at once, those of the days before one a
 // minute: usecase relayOld).
-const DSEditionLayout = 25
+const DSEditionLayout = 30
 
 // dsEditionsTable keeps the Daily Star editions, apart from the editions of
 // the copy's own (or the hosted site's) e-paper.
@@ -49,6 +49,29 @@ var dsSupplements = []struct{ group, desk, edition string }{
 	{"Business", DeskBusiness, "Business"},
 	{"Rising Star", DeskYouth, "Rising Star"},
 	{"Lifestyle", DeskLifestyle, "Lifestyle"},
+}
+
+// DSDhakaMost is how many pages the Dhaka Edition has at most, its
+// continuation pages counted (the user: "dhaka edition e 15 page er besi
+// hobe na"; the Star's own has eleven or twelve, sixteen on a weekend day).
+// It prints the paper's own pages, each desk's first; what they have no
+// room for is in sections of their own after it, as the supplements are
+// (dsMoreNews, dsMoreSport, dsFeatures).
+const DSDhakaMost = 15
+
+// The sections after the Dhaka Edition, of the pages it has no room for: the
+// news desks' further pages (and the opinion and arts desks'), Sport's, and
+// the weekly desks' with the day's photographs.
+const (
+	dsMoreNews  = "More News"
+	dsMoreSport = "More Sport"
+	dsFeatures  = "Features"
+)
+
+// DSSection tells one of the sections after the Dhaka Edition (the
+// e-paper's own, not a supplement of the paper's).
+func DSSection(group string) bool {
+	return group == dsMoreNews || group == dsMoreSport || group == dsFeatures
 }
 
 // dsPageTitle is the title a desk's page prints in its folio.
@@ -234,6 +257,7 @@ type dsBuilder struct {
 	photos []DSStory            // the day's stories with a photo, the most counted first
 	date   string               // the edition's
 	byID   map[string]Article   // every story it may print, as drawn
+	day    map[string]DSStory   // the day's stories, by their IDs
 }
 
 // measure is how a page's stories sit in its boxes, the page drawn alone as
@@ -615,15 +639,17 @@ func (b *dsBuilder) fillRoom(pages []EditionPage, older bool) {
 const dsRoomShare = 4
 
 // endFillers gives the last of a run of continuation pages its desks' latest
-// older stories, dated (Fillers), a fifth more than a page holds: epaper.js
-// sets after everything of the day those that fit whole, so the last page
-// ends full, and prints no other.
-func (b *dsBuilder) endFillers(c []EditionPage, desks []string, group string) {
+// older stories, dated (Fillers): a fifth more than a page holds, or than
+// the room the run's rest (over) leaves its pages, whichever is more;
+// epaper.js sets after everything of the day those that fit whole, so the
+// last page ends full, and prints no other.
+func (b *dsBuilder) endFillers(c []EditionPage, desks []string, group string, over int) {
 	if len(c) == 0 {
 		return
 	}
 	last := &c[len(c)-1]
-	need := dsContRoom(group) * 6 / 5
+	room := dsContRoom(group)
+	need := max(room, len(c)*room-over) * 6 / 5
 	var rest []DSStory
 	for _, s := range b.takeOlder(desks, dsRoomFrom) {
 		if need <= 0 {
@@ -695,9 +721,11 @@ func dsShares(to, from string) bool {
 // with room (long stories in small boxes and short ones in big boxes) the
 // stories of the day other news pages have no box for and no room for
 // either (dsShares), for epaper.js to set in that room (under a story, going
-// on to the continuation pages if need be). No page takes an older story to
-// fill room: the edition prints no story a paper before printed, but on the
-// page of a desk with nothing new (fitOlder).
+// on to the continuation pages if need be): of its own section (the Dhaka
+// Edition's pages among themselves, More News' among theirs), so the Dhaka
+// Edition sends on no more than keepDhaka left it. No page takes an older
+// story to fill room: the edition prints no story a paper before printed,
+// but on the page of a desk with nothing new (fitOlder).
 func (b *dsBuilder) topUp(pages []EditionPage, fits []dsFit, chars map[string]int) {
 	gap := func(i int) int {
 		g := fits[i].free
@@ -747,7 +775,7 @@ func (b *dsBuilder) topUp(pages []EditionPage, fits []dsFit, chars map[string]in
 			// story at least (it is no page of its desk with nothing on it).
 			from, id := -1, ""
 			for j := range pages {
-				if j == i || !news(pages[j]) || !dsShares(p.Desk, pages[j].Desk) || len(pages[j].Stories) <= 1 {
+				if j == i || pages[j].Group != p.Group || !news(pages[j]) || !dsShares(p.Desk, pages[j].Desk) || len(pages[j].Stories) <= 1 {
 					continue
 				}
 				for _, x := range fits[j].spares {
@@ -762,6 +790,82 @@ func (b *dsBuilder) topUp(pages []EditionPage, fits []dsFit, chars map[string]in
 			move(from, i, id)
 		}
 	}
+}
+
+// dsRun is a section after the Dhaka Edition, or a supplement: its pages,
+// and the desks whose older stories may end its continuation pages.
+type dsRun struct {
+	group string
+	desks []string
+	pages []EditionPage
+}
+
+// dsMoreDesks are the desks with pages in the sections after the Dhaka
+// Edition: a story of theirs it has no room for is printed there.
+var dsMoreDesks = map[string]bool{DeskNational: true, DeskCity: true, DeskDistrict: true, DeskWorld: true,
+	DeskOpinion: true, DeskArts: true, DeskSports: true}
+
+// keepDhaka keeps the Dhaka Edition to DSDhakaMost pages: while what its
+// pages send on (dsFit.onward) would fill more continuation pages than
+// most, the page of pages[lo:hi] that sends on the most gives out its least
+// counted story of the day of a desk with pages after the Dhaka Edition
+// (dsMoreDesks; the longest of those), to be printed there, whole. The
+// front and back pages (the AI editor's choice) keep theirs; every page
+// keeps a story. Should out find no page for it, the story stays.
+func (b *dsBuilder) keepDhaka(pages []EditionPage, lo, hi, most int, out func(DSStory) bool) {
+	room := dsContRoom("")
+	fits := make([]dsFit, len(pages))
+	total := 0
+	for i := range pages {
+		fits[i] = b.measure(pages[i])
+		total += fits[i].onward
+	}
+	for dsContCount(total, room) > most {
+		at, k := -1, -1
+		for i := lo; i < hi; i++ {
+			if fits[i].onward <= 0 || (at >= 0 && fits[i].onward <= fits[at].onward) {
+				continue
+			}
+			if j := b.leastMovable(pages[i]); j >= 0 {
+				at, k = i, j
+			}
+		}
+		if at < 0 {
+			return
+		}
+		p := &pages[at]
+		if !out(b.day[p.Stories[k]]) {
+			return
+		}
+		p.Stories = append(p.Stories[:k:k], p.Stories[k+1:]...)
+		total -= fits[at].onward
+		fits[at] = b.measure(*p)
+		total += fits[at].onward
+	}
+}
+
+// leastMovable is where in p's stories its least counted story of the day
+// is of a desk with pages after the Dhaka Edition (dsMoreDesks), the longest
+// of those; -1 for none, or a page of one story.
+func (b *dsBuilder) leastMovable(p EditionPage) int {
+	if len(p.Stories) <= 1 {
+		return -1
+	}
+	k := -1
+	for i, id := range p.Stories {
+		s, ok := b.day[id]
+		if !ok || !dsMoreDesks[s.Desk] {
+			continue
+		}
+		if k >= 0 {
+			o := b.day[p.Stories[k]]
+			if s.Score > o.Score || (s.Score == o.Score && s.Chars <= o.Chars) {
+				continue
+			}
+		}
+		k = i
+	}
+	return k
 }
 
 // leftovers are the day's stories no page has taken (there should be none),
@@ -795,6 +899,12 @@ type dsFit struct {
 	room       int // the text its story and IN BRIEF boxes hold
 	spare      int // the spares' text, with their headlines (the day's stories set under others: may go on)
 	under      int // the older stories' set under others (whole, or not at all: they go on nowhere)
+	// onward is what the continuation pages take of it as epaper.js sets
+	// the page: the boxes' rest, and the spares the room of story boxes
+	// with no photo holds not (a box's photo grows into its room first, and
+	// a box with less than an eighth of its room left takes none; IN BRIEF
+	// takes older stories only).
+	onward int
 }
 
 // dsMeasure draws pages as the e-paper draws them and tells, for each, about
@@ -810,7 +920,7 @@ func dsMeasure(date string, pages []EditionPage, byID map[string]Article) ([]dsF
 		if d.Key == DSPhotosKey {
 			continue
 		}
-		rest, free, spare := 0, 0, 0
+		rest, free, spare, usable := 0, 0, 0, 0
 		for _, b := range d.Boxes {
 			if !b.Has {
 				continue
@@ -841,6 +951,9 @@ func dsMeasure(date string, pages []EditionPage, byID map[string]Article) ([]dsF
 				rest += n - room
 			} else {
 				free += room - n
+				if b.Kind == "story" && b.Story.ImageURL == "" && (room-n)*8 >= room {
+					usable += room - n
+				}
 			}
 		}
 		under := 0
@@ -855,6 +968,7 @@ func dsMeasure(date string, pages []EditionPage, byID map[string]Article) ([]dsF
 		// (A spare of the day set in a box's room goes on with its rest
 		// there; about a tenth of that room stays empty.)
 		fits[i].over = rest + max(0, spare-free*9/10)
+		fits[i].onward = rest + max(0, spare-usable*9/10)
 		fits[i].free = free
 		fits[i].spare = spare
 		fits[i].under = under
@@ -867,7 +981,7 @@ func dsMeasure(date string, pages []EditionPage, byID map[string]Article) ([]dsF
 func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time.Time, picks DSPicks) []EditionPage {
 	byID := map[string]Article{}
 	b := &dsBuilder{plans: newDSPlans(day), byDesk: map[string][]DSStory{}, older: map[string][]DSStory{},
-		date: day.Format("2006-01-02"), byID: byID}
+		date: day.Format("2006-01-02"), byID: byID, day: map[string]DSStory{}}
 	for _, s := range stories {
 		if s.Chars <= 0 || s.Desk == DeskVideo {
 			continue
@@ -875,6 +989,7 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		s.Score = DSScore(s, ranks)
 		b.byDesk[s.Desk] = append(b.byDesk[s.Desk], s)
 		byID[s.ID.String()] = s.Article(day)
+		b.day[s.ID.String()] = s
 		if s.Photo != "" && !s.StockPhoto {
 			b.photos = append(b.photos, s)
 		}
@@ -946,21 +1061,20 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 	if len(natPlans) > 0 {
 		b.lend(DeskCity, first("CITY"), DeskNational, natPlans[0].page.capacity())
 	}
+	plansOf := map[string][]planRef{DeskNational: natPlans, DeskCity: first("CITY"),
+		DeskDistrict: append(append([]planRef{}, district...), news...), DeskWorld: first("INTERNATIONAL"),
+		DeskOpinion: first("OPINION"), DeskArts: append(first("ART&ENT"), first("SHOWBIZ")...), DeskSports: first("SPORT")}
 	nat := pagesOf(DeskNational, "", natPlans)
-	var natFirst, natRest []EditionPage
-	if len(nat) > 0 {
-		natFirst, natRest = nat[:1], nat[1:]
-	}
-	city := pagesOf(DeskCity, "", first("CITY"))
-	dist := pagesOf(DeskDistrict, "", append(append([]planRef{}, district...), news...))
-	world := pagesOf(DeskWorld, "", first("INTERNATIONAL"))
+	city := pagesOf(DeskCity, "", plansOf[DeskCity])
+	dist := pagesOf(DeskDistrict, "", plansOf[DeskDistrict])
+	world := pagesOf(DeskWorld, "", plansOf[DeskWorld])
 	edPlans := first("EDITORIAL")
 	if len(edPlans) == 0 {
 		edPlans = news
 	}
 	editorial := b.editorialPage(edPlans)
-	opinion := pagesOf(DeskOpinion, "", first("OPINION"))
-	arts := pagesOf(DeskArts, "", append(first("ART&ENT"), first("SHOWBIZ")...))
+	opinion := pagesOf(DeskOpinion, "", plansOf[DeskOpinion])
+	arts := pagesOf(DeskArts, "", plansOf[DeskArts])
 	var weekly []EditionPage
 	for _, d := range dsWeeklyDesks {
 		var plans []planRef
@@ -981,7 +1095,7 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		}
 		weekly = append(weekly, pagesOf(d, "", plans)...)
 	}
-	sport := pagesOf(DeskSports, "", first("SPORT"))
+	sport := pagesOf(DeskSports, "", plansOf[DeskSports])
 	var supps [][]EditionPage
 	for _, sp := range dsSupplements {
 		plans := b.plans.edition(sp.edition)
@@ -998,14 +1112,12 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 		supps = append(supps, pages)
 	}
 	// A story of the day no page took (there should be none) goes on with
-	// the news pages' spares.
+	// the national desk's last page's spares.
 	if left := b.leftovers(); len(left) > 0 {
 		var host *EditionPage
 		switch {
-		case len(natRest) > 0:
-			host = &natRest[len(natRest)-1]
-		case len(natFirst) > 0:
-			host = &natFirst[0]
+		case len(nat) > 0:
+			host = &nat[len(nat)-1]
 		case len(front) > 0:
 			host = &front[0]
 		}
@@ -1013,17 +1125,79 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 			host.Stories = append(host.Stories, left...)
 		}
 	}
+	// The Dhaka Edition prints the paper's own pages: each desk's first (the
+	// national desk's first two, pages 2 and 9 as the Star has them), Sport's,
+	// the back page. The desks' further pages are in the sections after it,
+	// More News and More Sport; the weekly desks' in Features.
+	head := func(l []EditionPage, n int) ([]EditionPage, []EditionPage) {
+		if len(l) <= n {
+			return l, nil
+		}
+		return l[:n:n], l[n:]
+	}
+	natD, natM := head(nat, 2)
+	cityD, cityM := head(city, 1)
+	distD, distM := head(dist, 1)
+	worldD, worldM := head(world, 1)
+	opD, opM := head(opinion, 1)
+	artsD, artsM := head(arts, 1)
+	sportD, sportM := head(sport, 1)
+	var inside []EditionPage
+	for _, list := range [][]EditionPage{natD[:min(1, len(natD))], cityD, distD, worldD, editorial, opD, artsD, natD[min(1, len(natD)):]} {
+		inside = append(inside, list...)
+	}
+	end := append(append([]EditionPage{}, sportD...), back...)
+	more := map[string][]EditionPage{DeskNational: natM, DeskCity: cityM, DeskDistrict: distM, DeskWorld: worldM,
+		DeskOpinion: opM, DeskArts: artsM, DeskSports: sportM}
+	// What the Dhaka Edition's pages send on fills no more continuation pages
+	// than leave it DSDhakaMost pages: their least counted stories go to their
+	// desks' pages after it (the desk's last there; a Bangladesh desk's story,
+	// another Bangladesh desk's; else a page of the desk's own there).
+	bd := func(d string) bool { return d == DeskNational || d == DeskCity || d == DeskDistrict }
+	moveOut := func(s DSStory) bool {
+		for _, d := range []string{s.Desk, DeskNational, DeskCity, DeskDistrict} {
+			if l := more[d]; len(l) > 0 && (d == s.Desk || (bd(s.Desk) && bd(d))) {
+				l[len(l)-1].Stories = append(l[len(l)-1].Stories, s.ID.String())
+				return true
+			}
+		}
+		plans := plansOf[s.Desk]
+		if len(plans) == 0 {
+			plans = news
+		}
+		if len(plans) == 0 {
+			return false
+		}
+		more[s.Desk] = append(more[s.Desk], dsPage(s.Desk, "", plans[min(1, len(plans)-1)], []DSStory{s}))
+		return true
+	}
+	own := append(append(append([]EditionPage{}, front...), inside...), end...)
+	nf, ni, ne := len(front), len(inside), len(end)
+	b.keepDhaka(own, nf, nf+ni+len(sportD), max(0, DSDhakaMost-len(own)), moveOut)
+	front, inside, end = own[:nf], own[nf:nf+ni], own[nf+ni:]
+	// The sections after the Dhaka Edition, then the supplements: each with
+	// the desks whose older stories may end its continuation pages.
+	var moreNews []EditionPage
+	for _, d := range []string{DeskNational, DeskCity, DeskDistrict, DeskWorld, DeskOpinion, DeskArts} {
+		moreNews = append(moreNews, more[d]...)
+	}
+	runs := []dsRun{
+		{dsMoreNews, []string{DeskNational, DeskCity, DeskDistrict, DeskWorld}, moreNews},
+		{dsMoreSport, []string{DeskSports}, more[DeskSports]},
+		{dsFeatures, dsWeeklyDesks, weekly},
+	}
+	for k, sp := range dsSupplements {
+		runs = append(runs, dsRun{sp.group, []string{sp.desk}, supps[k]})
+	}
 	// The pages drawn as the e-paper draws them tell where boxes have room
 	// left (and the page more stories to set there), how much text goes on
 	// to the continuation pages, and whose photos are shown already.
-	var inside []EditionPage
-	for _, list := range [][]EditionPage{natFirst, city, dist, world, editorial, opinion, arts, natRest, weekly} {
-		inside = append(inside, list...)
-	}
-	end := append(append([]EditionPage{}, sport...), back...)
 	all := append(append(append([]EditionPage{}, front...), inside...), end...)
-	for _, s := range supps {
-		all = append(all, s...)
+	for _, r := range runs {
+		for i := range r.pages {
+			r.pages[i].Group = r.group
+		}
+		all = append(all, r.pages...)
 	}
 	chars := map[string]int{}
 	for _, s := range append(append([]DSStory{}, stories...), older...) {
@@ -1056,56 +1230,79 @@ func LayoutDSEdition(stories, older []DSStory, ranks map[string]DSRank, day time
 			}
 		}
 	}
-	sum := func(from, to int) int {
+	// What pages[from:to] send on: as measured (over), and as epaper.js sets
+	// them (onward).
+	sum := func(from, to int, onward bool) int {
 		n := 0
 		for _, f := range fits[from:to] {
-			n += f.over
+			if onward {
+				n += f.onward
+			} else {
+				n += f.over
+			}
 		}
 		return n
 	}
 
 	// The continuation pages: the front page's after it, the Dhaka Edition's
-	// others before the Sport page (one run through them all, in the pages'
-	// order), each supplement's at its end. Room left on the last takes its
-	// desks' latest older stories that fit whole (endFillers), then slightly
-	// larger type (epaper.js). A supplement
-	// with less to go on than six tenths of a page (a weekly's few stories)
-	// has none of its own: it goes on in the Dhaka Edition's, after its own
-	// (dsContinue), not on a page mostly empty.
-	nf, ni, ne := len(front), len(inside), len(end)
+	// others before its Sport page (one run through them all, in the pages'
+	// order), each section's and supplement's at its end (before its back
+	// page). The Dhaka Edition has as many as what its stories send on as
+	// epaper.js sets them takes (onward: the room its pages' photos leave is
+	// many short gaps; the room left over takes its desks' older stories, of
+	// which there are many), DSDhakaMost pages at most (keepDhaka kept its
+	// stories to them; should they need more, epaper.js sets their type
+	// smaller). A section or supplement with little to go on (less than six
+	// tenths of a page: a weekly's few stories) goes on in the Dhaka
+	// Edition's, after its own (dsContinue), while their room holds it (what
+	// it takes there is older stories they end on: endFillers), not on a
+	// page of its own that its desks' few older stories might leave half
+	// empty: the weekly desks' and the supplements' first, then More News'
+	// and More Sport's, whose desks have many. Else, or with more, it goes
+	// on in its own, as many as its rest as measured takes. Room left on
+	// the last takes its desks' latest older stories that fit whole
+	// (endFillers), then slightly larger type (epaper.js).
 	room := dsContRoom("")
-	frontOver, dhakaOver := sum(0, nf), sum(0, nf+ni+ne)
-	suppOver, ownConts := make([]int, len(dsSupplements)), make([]bool, len(dsSupplements))
-	for k, sp := range dsSupplements {
-		from := nf + ni + ne
-		for _, s := range supps[:k] {
-			from += len(s)
-		}
-		suppOver[k] = sum(from, from+len(supps[k]))
-		if ownConts[k] = suppOver[k]*10 >= dsContRoom(sp.group)*6; !ownConts[k] {
-			dhakaOver += suppOver[k]
+	most := max(0, DSDhakaMost-nf-ni-ne)
+	frontOn, dhakaOn := sum(0, nf, true), sum(0, nf+ni+ne, true)
+	over, on, ownConts := make([]int, len(runs)), make([]int, len(runs)), make([]bool, len(runs))
+	at := nf + ni + ne
+	for k, r := range runs {
+		over[k], on[k] = sum(at, at+len(r.pages), false), sum(at, at+len(r.pages), true)
+		at += len(r.pages)
+	}
+	for _, many := range []bool{false, true} {
+		for k, r := range runs {
+			if (r.group == dsMoreNews || r.group == dsMoreSport) != many {
+				continue
+			}
+			if over[k] > 0 && (over[k]*10 >= dsContRoom(r.group)*6 || dhakaOn+on[k] > most*room) {
+				ownConts[k] = true
+				continue
+			}
+			dhakaOn += on[k] // (its little rest, or the stories its pages do not set, go on in the Dhaka Edition's)
 		}
 	}
-	n := dsContCount(dhakaOver, room)
+	n := min(dsContCount(dhakaOn, room), most)
 	nFront := 0
-	if frontOver > 0 && n > 0 {
-		nFront = min(n, max(1, int(math.Round(float64(frontOver)/float64(room)))))
+	if frontOn > 0 && n > 0 {
+		nFront = min(n, max(1, int(math.Round(float64(frontOn)/float64(room)))))
 	}
 	conts := dsContPages("", n)
-	b.endFillers(conts, []string{DeskNational, DeskCity, DeskDistrict}, "")
+	b.endFillers(conts, []string{DeskNational, DeskCity, DeskDistrict}, "", dhakaOn)
 	out := append([]EditionPage{}, all[:nf]...)
 	out = append(out, conts[:nFront]...)
 	out = append(out, all[nf:nf+ni]...)
 	out = append(out, conts[nFront:]...)
 	out = append(out, all[nf+ni:nf+ni+ne]...)
-	at := nf + ni + ne
-	for k, sp := range dsSupplements {
-		pages := all[at : at+len(supps[k])]
+	at = nf + ni + ne
+	for k, r := range runs {
+		pages := all[at : at+len(r.pages)]
 		at += len(pages)
 		var c []EditionPage
 		if ownConts[k] {
-			c = dsContPages(sp.group, dsContCount(suppOver[k], dsContRoom(sp.group)))
-			b.endFillers(c, []string{sp.desk}, sp.group)
+			c = dsContPages(r.group, dsContCount(over[k], dsContRoom(r.group)))
+			b.endFillers(c, r.desks, r.group, over[k])
 		}
 		// The supplement's back page ends it: its inside pages, then the
 		// continuation pages, then BIZBACK.
@@ -1143,8 +1340,28 @@ func dsPageSize(group string) (w, h, top, margin int) {
 		return 792, 1008, 60, 24
 	case "Business":
 		return 1008, 1548, 112, 36
+	case dsMoreSport: // (under the Sport page's nameplate)
+		return 1008, 1548, 150, 36
 	}
 	return 1008, 1548, 100, 36
+}
+
+// dsContTitle is the title of a group's continuation pages: their folio's
+// (or nameplate's), and the plan's.
+func dsContTitle(group string) string {
+	switch group {
+	case "Business":
+		return "BIZINNER"
+	case "Rising Star":
+		return "RS"
+	case "Lifestyle":
+		return "LS"
+	case dsMoreSport:
+		return "SPORT"
+	case dsFeatures:
+		return "FEATURES"
+	}
+	return "NEWS"
 }
 
 // dsContRoom is about how much text a continuation page of a group holds.
@@ -1168,10 +1385,8 @@ func dsContCount(over, room int) int {
 // dsContPages are n continuation pages of a group.
 func dsContPages(group string, n int) []EditionPage {
 	var out []EditionPage
-	name := "NEWS"
+	name := dsContTitle(group)
 	switch group {
-	case "Business":
-		name = "BIZINNER"
 	case "Rising Star", "Lifestyle":
 		name = group
 	}
@@ -1187,16 +1402,7 @@ func DSPlanByKey(key string) (printPage, bool) {
 	case strings.HasPrefix(key, dsContKey):
 		group := strings.TrimPrefix(strings.TrimPrefix(key, dsContKey), "/")
 		w, h, top, m := dsPageSize(group)
-		title := "NEWS"
-		switch group {
-		case "Business":
-			title = "BIZINNER"
-		case "Rising Star":
-			title = "RS"
-		case "Lifestyle":
-			title = "LS"
-		}
-		return printPage{Title: title, W: w, H: h, Top: top, Boxes: []printBox{{X: m, Y: top, W: w - 2*m, H: h - top - m, Kind: "flow"}}}, true
+		return printPage{Title: dsContTitle(group), W: w, H: h, Top: top, Boxes: []printBox{{X: m, Y: top, W: w - 2*m, H: h - top - m, Kind: "flow"}}}, true
 	case key == DSPhotosKey:
 		w, h, top, m := dsPageSize("")
 		p := printPage{Title: "IN PICTURES", W: w, H: h, Top: top}
