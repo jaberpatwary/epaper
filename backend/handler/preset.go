@@ -17,7 +17,7 @@ import (
 // data-layout; part of the name the browser gives the pages as set): raised
 // when that way changes, so pages set by an earlier one are set again, in
 // the readers' browsers and at night.
-const jsLayout = "67"
+const jsLayout = "69"
 
 // presetter tells a request is the night's pre-setting on this computer
 // (tools/preset.ps1): it carries the e-paper's preset token (.env

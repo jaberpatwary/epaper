@@ -236,14 +236,31 @@
         p.className = t.length <= 100 ? 'np-sub' : 'np-bold'; // a paragraph all in bold: the site's subhead
       }
       if (n.dataset && n.dataset.story) p.dataset.story = n.dataset.story; // a brief's headline opens its story
+      if (!p.className || p.className === 'np-bold') p.textContent = hyph(t);
       out.push(p);
     });
     if (!out.length) {
       var t = src.textContent.replace(/\s+/g, ' ').trim();
-      if (t) { var p = document.createElement('p'); p.textContent = t; out.push(p); }
+      if (t) { var p = document.createElement('p'); p.textContent = hyph(t); out.push(p); }
     }
     return out;
   }
+  // The Daily Star edition's text with soft hyphens in its long words
+  // (hyphen.js): justified in a narrow column, a browser that has no English
+  // hyphenation of its own (headless Chrome, which sets the kept pages and
+  // the PDF) else leaves wide gaps between the words. (Headlines are not.)
+  var hyphed = new Map();
+  function hyph(t) {
+    if (!EP.ds || !window.epHyphenate) return t;
+    var h = hyphed.get(t);
+    if (h === undefined) { h = window.epHyphenate(t); hyphed.set(t, h); } // (a box is set again many times)
+    return h;
+  }
+  // A box with less of its room empty than this is let be: the Daily Star
+  // edition's a fiftieth (the end of a story's last column a few lines
+  // short: its photo or type a little larger fills it), others' a
+  // twenty-fifth.
+  function fillMin() { return EP.ds ? 0.02 : 0.04; }
   function rectOf(el) { return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }
   // The free stretches of a column, top to bottom, round what stands in it.
   function spans(col, H, obst) {
@@ -377,7 +394,7 @@
     var i = 0, last = null;
     for (var s = 0; s < segs.length && i < list.length; s++) {
       var g = segs[s], col = document.createElement('div');
-      col.className = 'np-col';
+      col.className = 'np-col' + (EP.ds && g.w < 112 ? ' np-narrow' : ''); // (too narrow to justify: wide gaps between its words)
       col.style.cssText = 'left:' + g.x + 'px;top:' + g.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px';
       box.appendChild(col);
       last = col;
@@ -569,25 +586,28 @@
     var obst = pics.map(function (p) { return { x: p.x - 2, y: p.y - 2, w: p.w + 4, h: p.h + 8 }; });
     // A smaller box set over this one (a quote, a fact box, a photo): the
     // text runs round it, and the headline is set clear of it.
-    var me = rectOf(box), insets = [];
+    var me = rectOf(box), insets = [], insetBox = [];
     $$('.np-box', box.parentNode).forEach(function (o) {
       if (o === box || o.classList.contains('np-empty')) return;
       var r = rectOf(o);
       if (r.w * r.h >= me.w * me.h) return;
       var x1 = Math.max(r.x, me.x), y1 = Math.max(r.y, me.y), x2 = Math.min(r.x + r.w, me.x + me.w), y2 = Math.min(r.y + r.h, me.y + me.h);
-      if (x2 - x1 > 4 && y2 - y1 > 4) insets.push({ x: x1 - me.x - 8, y: y1 - me.y - 6, w: x2 - x1 + 16, h: y2 - y1 + 12 });
+      if (x2 - x1 > 4 && y2 - y1 > 4) { insets.push({ x: x1 - me.x - 8, y: y1 - me.y - 6, w: x2 - x1 + 16, h: y2 - y1 + 12 }); insetBox.push(o); }
     });
     obst = obst.concat(insets);
     if (EP.ds && insets.length) {
       // A photo of its own that a smaller box set over it hides (nearly all
       // of it under the other) is not shown, its credit with it: no stray
-      // line of it. (It keeps its room: the text runs round it as before.)
+      // line of it, and no room kept for it: the text runs round the box
+      // over it only (none left blank under that box where the photo was).
       $$(':scope > .np-pic', box).forEach(function (f, i) {
         var p = pics[i], hid = 0;
         insets.forEach(function (o) {
           hid += Math.max(0, Math.min(p.x + p.w, o.x + o.w) - Math.max(p.x, o.x)) * Math.max(0, Math.min(p.y + p.h, o.y + o.h) - Math.max(p.y, o.y));
         });
-        f.style.visibility = p.w * p.h > 0 && hid >= p.w * p.h * 0.85 ? 'hidden' : '';
+        var gone = p.w * p.h > 0 && hid >= p.w * p.h * 0.85;
+        f.style.visibility = gone ? 'hidden' : '';
+        if (gone) pics[i] = obst[i] = { x: 0, y: 0, w: 0, h: 0 };
       });
     }
     if (box.classList.contains('np-k-photo')) {
@@ -620,6 +640,34 @@
     if (head) {
       var hr = head.classList.contains('np-head') ? placeHead(box, head, W, H, pics.concat(insets)) : { x: 0, y: 0, w: W, h: head.offsetHeight + 4 };
       obst.push(hr);
+      if (EP.ds && head.classList.contains('np-head')) {
+        // A quote's box over the headline or just under it (the photo
+        // above grown, the headline set lower than the plan had it): the
+        // quote goes down into the story's text, three lines under the
+        // headline.
+        insetBox.forEach(function (o, k) {
+          var r = insets[k], oh = o.offsetHeight, top = Math.ceil(hr.y + hr.h + LH * (+box.dataset.ts || 1) * 3 + 7);
+          if (o.classList.contains('np-k-photo')) {
+            // A photo's box set a line or two under the headline: it moves
+            // up to the headline (no strip of text over it), a photo of the
+            // story's own it hides with it.
+            var want = Math.ceil(hr.y + hr.h + 6), d = r.y + 6 - want;
+            if (d <= 2 || d > LH * (+box.dataset.ts || 1) * 4 + 8 || r.x >= hr.x + hr.w || r.x + r.w <= hr.x) return;
+            if (o.offsetTop < me.y || o.offsetTop + oh > me.y + H) return; // (wholly in this box)
+            o.style.top = (o.offsetTop - d) + 'px';
+            r.y -= d;
+            $$(':scope > .np-pic', box).forEach(function (f) {
+              if (f.style.visibility === 'hidden') f.style.top = (f.offsetTop - d) + 'px';
+            });
+            return;
+          }
+          if (!o.classList.contains('np-k-quote') || r.y >= top - 6.5 || r.y + r.h <= hr.y || r.x >= hr.x + hr.w || r.x + r.w <= hr.x) return;
+          if (top + oh > H - LH * 3) return;
+          o.style.top = (me.y + top) + 'px';
+          r.y = top - 6;
+          r.h = oh + 12;
+        });
+      }
       if (EP.ds && head.classList.contains('np-head') && hr.w < W - 4) {
         // A headline set beside a photo: the photo runs down to the foot of
         // the box, and the story's text under the headline (no strip of its
@@ -632,6 +680,23 @@
             f.style.height = p.h + 'px';
             obst[i] = { x: p.x - 2, y: p.y - 2, w: p.w + 4, h: p.h + 8 };
           }
+        });
+      }
+      if (EP.ds && head.classList.contains('np-head')) {
+        // A photo set a line or two under the headline: it moves up to the
+        // headline, its foot where it was (no strip of text over it, read
+        // before the photo and the rest under it, nor one left blank).
+        var lh0 = LH * (+box.dataset.ts || 1);
+        $$(':scope > .np-pic', box).forEach(function (f, i) {
+          var p = pics[i];
+          if (!p || f.style.visibility === 'hidden' || p.x >= hr.x + hr.w || p.x + p.w <= hr.x) return;
+          var gap = p.y - (hr.y + hr.h);
+          if (gap <= 2 || gap > lh0 * 4 + 8) return;
+          p.h += gap - 2;
+          p.y -= gap - 2;
+          f.style.top = p.y + 'px';
+          f.style.height = p.h + 'px';
+          obst[i] = { x: p.x - 2, y: p.y - 2, w: p.w + 4, h: p.h + 8 };
         });
       }
     }
@@ -663,7 +728,7 @@
         var n0 = list.length;
         box._pull.forEach(function (q, k) {
           var d = document.createElement('div');
-          d.className = 'np-pull';
+          d.className = 'np-pull' + (q.tight ? ' np-tight' : '');
           d.textContent = q.text;
           list.splice(Math.min(n0, Math.max(1, Math.round(n0 * q.at))) + k, 0, d);
         });
@@ -780,9 +845,16 @@
     }
   }
   function rules(page) {
-    $$('.np-box', page).forEach(function (b) {
+    var all = $$('.np-box', page);
+    all.forEach(function (b) {
       var x = b.offsetLeft;
       if (x < 60) return;
+      // (Not by a box set over a bigger one, a photo or a quote in its
+      // story's text: no line through that text.)
+      if (EP.ds && all.some(function (o) {
+        return o !== b && o.offsetWidth * o.offsetHeight > b.offsetWidth * b.offsetHeight && o.offsetLeft < x - 2 && o.offsetLeft + o.offsetWidth > x + 2 &&
+          o.offsetTop <= b.offsetTop && o.offsetTop + o.offsetHeight >= b.offsetTop + b.offsetHeight;
+      })) return;
       var r = document.createElement('i');
       r.className = 'np-rule';
       r.style.cssText = 'left:' + (x - 7.5) + 'px;top:' + b.offsetTop + 'px;height:' + b.offsetHeight + 'px';
@@ -803,6 +875,59 @@
     return !f || f.rest || !f.room ? 0 : 1 - f.used / f.room;
   }
   function fits(box) { return box._fill && !box._fill.rest; }
+  // A column that ends short while its text goes on (the next story's
+  // headline, a photo or a paragraph not cut there starts the next one):
+  // the room left is spread between its paragraphs, a little more before a
+  // headline, as a paper justifies its columns to their foot. (Not between
+  // a headline and its first lines; a few points a paragraph at most, so
+  // what more is left stays at its foot.) It measures only, and gives
+  // what to set: all columns are measured before any is changed (no page
+  // drawn again between them).
+  function feather(col, set) {
+    var kids = [].slice.call(col.children);
+    if (kids.length < 2) return;
+    var last = kids[kids.length - 1], lh = parseFloat(getComputedStyle(col).lineHeight) || LH;
+    var left = col.clientHeight - (last.offsetTop + last.offsetHeight) - 1;
+    if (left < lh * 0.6) return;
+    var gaps = [];
+    kids.forEach(function (k, i) {
+      var prev = kids[i - 1];
+      if (!prev || prev.tagName === 'FIGURE' || prev.classList.contains('np-stackhead') || prev.classList.contains('np-flowhead') || prev.classList.contains('np-sub')) return;
+      var head = k.tagName !== 'P' || k.classList.contains('np-sub');
+      gaps.push({ el: k, w: head ? 3 : 1, cap: head ? lh * 2.5 : lh * 0.8, add: 0 });
+    });
+    for (var round = 0; round < 6 && left > 0.5; round++) {
+      var open = gaps.filter(function (g) { return g.add < g.cap - 0.01; });
+      if (!open.length) break;
+      var wsum = open.reduce(function (s, g) { return s + g.w; }, 0), used = 0;
+      open.forEach(function (g) { var d = Math.min(g.cap - g.add, left * g.w / wsum); g.add += d; used += d; });
+      left -= used;
+    }
+    gaps.forEach(function (g) {
+      if (g.add < 0.3) return;
+      if (g.el.tagName === 'P') set.push([g.el, 'paddingTop', g.add.toFixed(1) + 'px']);
+      else set.push([g.el, 'marginTop', (parseFloat(getComputedStyle(g.el).marginTop) + g.add).toFixed(1) + 'px']);
+    });
+  }
+  // Once all is set: each box's columns but its last (all of them, should
+  // its story go on), and in the continuation pages every column but the
+  // last of its run.
+  function featherAll() {
+    var run = {}, set = [], one = function (c) { feather(c, set); };
+    $$('.np-box', stage).forEach(function (b) {
+      var cols = $$(':scope > .np-col', b).filter(function (c) { return c.lastElementChild; });
+      if (!cols.length) return;
+      if (b.classList.contains('np-k-flow')) {
+        var g = b.closest('.np-page').dataset.group || '';
+        run[g] = (run[g] || []).concat(cols);
+        return;
+      }
+      if (!(b._fill && b._fill.rest)) cols.pop();
+      cols.forEach(one);
+    });
+    Object.keys(run).forEach(function (g) { run[g].pop(); run[g].forEach(one); });
+    set.forEach(function (w) { w[0].style[w[1]] = w[2]; });
+  }
   // The next story to set under a box's own: a box kept for a story's rest
   // takes its own story first, then the page's spares (anyPage: those of
   // any page of its edition; 'all': of any page at all).
@@ -866,7 +991,7 @@
   // times, the most that still fits (the IN BRIEF column too).
   function fillBox(box, anyPage) {
     var story = box.classList.contains('np-k-story'), jump = box.classList.contains('np-k-jump');
-    if (!(story || jump || box.classList.contains('np-k-brief')) || !fits(box) || emptyShare(box) < 0.04) return;
+    if (!(story || jump || box.classList.contains('np-k-brief')) || !fits(box) || emptyShare(box) < fillMin()) return;
     if (EP.ds && box.classList.contains('np-k-brief')) { // IN BRIEF prints its stories whole
       fillBrief(box);
       if (anyPage === 'all') growType(box, DS_TYPE_MAX);
@@ -960,7 +1085,7 @@
         }
       }
       if (added && pic.offsetHeight < 50) { added.remove(); relay(box); }
-      if (emptyShare(box) < 0.04) return;
+      if (emptyShare(box) < fillMin()) return;
     }
     if (story || jump || box.classList.contains('np-k-brief')) {
       for (var n = 0; n < 24 && fits(box) && emptyShare(box) >= 0.12; n++) {
@@ -985,7 +1110,7 @@
         }
       }
       if (!fits(box)) { if (!EP.ds) endOnSentence($$(':scope > .np-col', box).pop()); return; }
-      if (emptyShare(box) < 0.04) return;
+      if (emptyShare(box) < fillMin()) return;
     }
     var a = 1, b = EP.ds ? 1.2 : 1.45; // (the Daily Star edition's text stays near one size)
     box.dataset.ts = b;
@@ -1075,7 +1200,7 @@
   // A story's pull quotes: sentences of its own text (not its first
   // paragraph's), of 50 to 170 characters, those quoting someone first; two
   // at most.
-  function pullQuotes(box) {
+  function pullQuotes(box, n) {
     var src = box.querySelector(':scope > .np-src');
     if (!src) return [];
     var sents = [];
@@ -1087,7 +1212,53 @@
       });
     });
     var quoting = sents.filter(function (s) { return /[“"]/.test(s); });
-    return quoting.concat(sents.filter(function (s) { return quoting.indexOf(s) < 0; })).slice(0, 2);
+    return quoting.concat(sents.filter(function (s) { return quoting.indexOf(s) < 0; })).slice(0, n || 2);
+  }
+  // The Daily Star edition: a box whose own story ends well short of a
+  // column's foot, the story set under it starting the next column (its
+  // headline too tall for the room left), takes in that room a pull quote
+  // of its own story, the longest that fits there: nothing else moves.
+  function quoteShortLeg(box) {
+    if (!box._fill || (box._pull && box._pull.length)) return;
+    var cols = $$(':scope > .np-col', box), lh = LH * (+box.dataset.ts || 1), at = -1;
+    for (var i = 0; i + 1 < cols.length && at < 0; i++) {
+      var l = cols[i].lastElementChild, n = cols[i + 1].firstElementChild;
+      if (l && n && n.classList.contains('np-stackhead') && !l.dataset.of && cols[i].clientHeight - (l.offsetTop + l.offsetHeight) >= lh * 5) at = i;
+    }
+    if (at < 0) return;
+    // (Where in its text: among the paragraphs that column begins.)
+    var own = 0, mine = [], els = [];
+    cols.forEach(function (c, k) {
+      $$(':scope > p', c).forEach(function (p) {
+        if (p.dataset.of || p.classList.contains('np-cont')) return;
+        if (k === at) mine.push(own);
+        els.push(p);
+        own++;
+      });
+    });
+    if (mine.length < 2 || !own) return;
+    var spot = mine[Math.floor(mine.length / 2)], head = cols[at + 1].firstElementChild.dataset.story;
+    var rest = box._fill.rest, ts = box.dataset.ts;
+    // (Not a sentence of the paragraphs beside it: a quote is read apart
+    // from where the story says it.)
+    var near = els.slice(Math.max(0, spot - 2), spot + 2).map(function (p) { return p.textContent.replace(/­/g, '').replace(/\s+/g, ' '); }).join(' ');
+    var qs = pullQuotes(box, 8).filter(function (s) { return near.indexOf(s.slice(0, 40)) < 0; }).sort(function (a, b) { return b.length - a.length; });
+    // (Those too deep for the room, measured there, are not tried.)
+    var lastEl = cols[at].lastElementChild, room = cols[at].clientHeight - (lastEl.offsetTop + lastEl.offsetHeight);
+    var probe = document.createElement('div');
+    probe.className = 'np-pull np-tight';
+    cols[at].appendChild(probe);
+    qs = qs.filter(function (s) { probe.textContent = s; return probe.offsetHeight + 10 <= room; });
+    probe.remove();
+    for (var q = 0; q < qs.length; q++) {
+      box._pull = [{ text: qs[q], at: (spot + 0.01) / own, tight: true }];
+      relay(box);
+      var c2 = $$(':scope > .np-col', box), pull = box.querySelector(':scope > .np-col > .np-pull');
+      if (box._fill.rest <= rest && box.dataset.ts === ts && pull && pull.parentNode === c2[at] && c2[at + 1] && c2[at + 1].firstElementChild && c2[at + 1].firstElementChild.dataset.story === head) return;
+      box._pull = [];
+      if (ts) { box.dataset.ts = ts; box.style.setProperty('--ts', ts); } else { delete box.dataset.ts; box.style.removeProperty('--ts'); }
+      relay(box);
+    }
   }
   // A box kept for a story's rest that none came to (it fitted where it
   // began) sets its own story instead.
@@ -1166,15 +1337,24 @@
       pages.forEach(function (p) {
         jobs.push(function () {
           $$('.np-box', p).forEach(function (b) {
-            if (fits(b) && emptyShare(b) >= (EP.ds ? 0.05 : 0.12)) {
+            if (fits(b) && emptyShare(b) >= (EP.ds ? fillMin() : 0.12)) {
               try { fillBox(b, anyPage); } catch (e) { (window.EPerrors = window.EPerrors || []).push(String(e && e.stack || e)); }
             }
           });
         });
       });
     });
+    if (EP.ds) {
+      pages.forEach(function (p) {
+        jobs.push(function () {
+          $$('.np-box.np-k-story', p).forEach(function (b) {
+            try { quoteShortLeg(b); } catch (e) { (window.EPerrors = window.EPerrors || []).push(String(e && e.stack || e)); }
+          });
+        });
+      });
+    }
     mark('gaps');
-    if (EP.ds) jobs.push(layFlows);
+    if (EP.ds) jobs.push(layFlows, featherAll);
     jobs.push(function () { $$('.np-waiting', stage).forEach(function (p) { p.classList.remove('np-waiting'); }); });
     mark('continued');
     sliced(next, function () {}, done);

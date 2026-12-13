@@ -312,6 +312,7 @@ body.ep-sticky .ep-clip-tools { top: 70px; }
    box its text and photo leave room in (epaper.js fillBox). */
 .np-col > .np-pull { margin: 7px 0 9px; padding: 6px 0 5px; border-top: 2px solid #111; border-bottom: 1px solid #111;
   font: italic 700 calc(12.6px * var(--ts, 1))/1.22 var(--hed); color: #111; text-align: left; text-indent: 0; hyphens: manual; }
+.np-col > .np-pull.np-tight { margin: 4px 0 6px; } /* (in the room a story leaves at a column's foot: quoteShortLeg) */
 .np-k-flow { cursor: default; }
 .ep-read .ep-kicker { font: 700 calc(var(--px) * .8)/1.2 "Roboto Serif", Georgia, serif; font-stretch: 86%; text-transform: uppercase; letter-spacing: .02em; color: #b00016; margin: 0 0 6px; }
 .ep-read .ep-dated { font: 700 calc(var(--px) * .7)/1.2 var(--ui); color: var(--muted); text-transform: uppercase; margin: -8px 0 14px; }
@@ -320,6 +321,7 @@ body.ep-sticky .ep-clip-tools { top: 70px; }
 .np-col p { text-indent: 1.05em; }
 .np-col p.np-first, .np-col p.np-cont { text-indent: 0; }
 .np-col p.np-split { text-align-last: justify; }
+.np-col.np-narrow, .np-col.np-narrow p.np-split { text-align: left; text-align-last: auto; } /* (a column too narrow to justify: ragged) */
 .np-col p.np-sub { font-weight: 700; text-indent: 0; }
 /* An older story's headline in the IN BRIEF column: its date under it. */
 .np-col p.np-sub > .np-dated { display: block; margin: 1px 0 1px !important; font-weight: 700; text-align: left; }
