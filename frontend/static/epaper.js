@@ -499,7 +499,7 @@
     $$('.np-box', box.parentNode).forEach(function (o) {
       if (o === box || o.classList.contains('np-empty')) return;
       var r = rectOf(o);
-      if (r.w * r.h < me.w * me.h && r.x < me.x + me.w && r.x + r.w > me.x && r.y < me.y + p.h + 160 && r.y + r.h > me.y) over = true;
+      if (r.w * r.h < me.w * me.h && r.x < me.x + me.w && r.x + r.w > me.x && r.y < me.y + Math.min(me.h, p.h + 160) && r.y + r.h > me.y) over = true;
     });
     if (over) return;
     hd.style.cssText = 'left:0;top:0;width:' + W + 'px';
@@ -1193,12 +1193,15 @@
       chains[g].push(b);
     });
     pages.forEach(function (p) { var g = p.dataset.group || ''; if (groups.indexOf(g) < 0) groups.push(g); });
-    // The Dhaka Edition's run also takes the spares of a supplement that has
-    // no continuation page.
-    var main = chains[''] ? '' : order[0];
+    // The Dhaka Edition's run (its continuation pages, or More News', as the
+    // server sets them: dsContinue) also takes the spares of a supplement or
+    // section that has no continuation page; Business's go on in More
+    // Business's, should that section have any.
+    var main = chains[''] ? '' : chains['More News'] ? 'More News' : order[0];
+    var into = function (x) { return chains[x] ? x : x === 'Business' && chains['More Business'] ? 'More Business' : main; };
     order.forEach(function (g) {
       var from = [g];
-      if (g === main) groups.forEach(function (x) { if (!chains[x] && x !== g) from.push(x); });
+      groups.forEach(function (x) { if (x !== g && !chains[x] && into(x) === g) from.push(x); });
       pourChain(chains[g], from);
     });
   }
@@ -1211,7 +1214,7 @@
     ds: 'STAR FEATURES', weekend: 'WEEKEND READ', tech: 'TECH & STARTUP', photo: 'IN PICTURES' };
   // A run's own desks: the Dhaka Edition's news desks, or a supplement's.
   function runDesks(group) {
-    if (!group) return { national: 1, city: 1, district: 1, front: 1, back: 1 };
+    if (!group || group === 'More News') return { national: 1, city: 1, district: 1, front: 1, back: 1 };
     var own = {};
     pages.forEach(function (p) { if ((p.dataset.group || '') === group && p.dataset.desk) own[p.dataset.desk] = 1; });
     return own;

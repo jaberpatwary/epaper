@@ -83,6 +83,9 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 			d.Stories = append(d.Stories, a)
 			d.Spares = append(d.Spares, a)
 		}
+		if ds {
+			d.emptyBoxesTakeSpares()
+		}
 		if d.No == 1 && d.Group == "" {
 			d.underTeasers()
 		}
@@ -145,6 +148,10 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 				}
 			}
 		}
+		sport := ds && d.Title == "SPORT" && d.W >= 900
+		if sport {
+			d.underSportMast()
+		}
 		var g []*geom
 		for bi := range d.Boxes {
 			b := &d.Boxes[bi]
@@ -161,10 +168,14 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 		if d.W > 0 {
 			stretch(d.W, d.H, d.Top, g)
 		}
+		if sport {
+			d.besideSportMast()
+		}
 		for bi := range d.Boxes {
 			d.Boxes[bi].Cols = pageCols(d.Boxes[bi].W)
 		}
 	}
+	numbered := map[string]int{}
 	for i := range drawn {
 		d := &drawn[i]
 		if len(groups) == 0 || groups[len(groups)-1].Key != d.Group {
@@ -175,7 +186,14 @@ func DrawPagesWith(date string, pages []EditionPage, byID map[string]Article, pl
 			groups = append(groups, PageGroup{Key: d.Group, Label: label})
 		}
 		g := &groups[len(groups)-1]
-		d.GNo = len(g.Pages) + 1 // a supplement numbers its pages from 1
+		// A supplement numbers its pages from 1; a section after the paper's
+		// own editions numbers on from the edition it carries on (DSNumbering).
+		num := d.Group
+		if ds {
+			num = DSNumbering(d.Group)
+		}
+		numbered[num]++
+		d.GNo = numbered[num]
 		if d.Group == "" {
 			main++
 		}
@@ -235,6 +253,159 @@ func (d *DrawnPage) underTeasers() {
 	}
 }
 
+// emptyBoxesTakeSpares: a story box no story was left for (in the Daily Star
+// edition, mostly one the Star kept for a front-page story's rest, which goes
+// on in the continuation pages instead) takes one of the page's spares: of
+// the day's, the first; else the longest older one it holds whole (an older
+// story goes on nowhere). Its neighbours could not take its room: it is set
+// among them, not at a page's edge (9 December 2026: a column of NEWS blank).
+func (d *DrawnPage) emptyBoxesTakeSpares() {
+	for bi := range d.Boxes {
+		b := &d.Boxes[bi]
+		if b.Has || !(b.Kind == "story" || (b.Kind == "jump" && b.Alt == nil)) || len(d.Spares) == 0 {
+			continue
+		}
+		k := -1
+		for i, a := range d.Spares {
+			if a.Dated == "" {
+				k = i
+				break
+			}
+		}
+		if k < 0 {
+			room := int(float64(b.W*b.H)*textPerArea*0.9) - dsHeadChars
+			for i, a := range d.Spares {
+				if n := textLen(a); n <= room && (k < 0 || n > textLen(d.Spares[k])) {
+					k = i
+				}
+			}
+		}
+		if k < 0 {
+			continue
+		}
+		b.Kind, b.Story, b.Has, b.Alt = "story", d.Spares[k], true, nil
+		b.Heads = max(b.Heads, 1)
+		d.Spares = append(d.Spares[:k:k], d.Spares[k+1:]...)
+	}
+}
+
+// The SPORT page's nameplate (epaper.css .np-sportmast) takes the page's top
+// left, to sportMastRight and sportMastBottom; the Star's plans set boxes
+// there on days its own nameplate was smaller, or under a strip across the
+// page's top.
+const (
+	sportMastRight  = 650
+	sportMastBottom = 158
+	sportPageTop    = 37 // (where the plans' boxes beside the nameplate start)
+)
+
+// underSportMast keeps the SPORT page's boxes off its nameplate: a strip
+// across the page's top is set beside it (its right, as the plans set a
+// photo or a story there); any other box over it is cut at its top, with its
+// pictures, under it, and one left too small for a story gives its story to
+// the page's spares.
+func (d *DrawnPage) underSportMast() {
+	for i := range d.Boxes {
+		b := &d.Boxes[i]
+		if b.Kind == "mast" || b.Y >= sportMastBottom || b.X >= sportMastRight {
+			continue
+		}
+		if b.Y+b.H <= sportMastBottom+60 && b.X+b.W >= sportMastRight+200 {
+			dx := sportMastRight - b.X
+			b.X, b.W = sportMastRight, b.W-dx
+			var pics [][4]int
+			for _, q := range b.Pics {
+				q[0] -= dx
+				if q[0] < 0 {
+					q[2], q[0] = q[2]+q[0], 0
+				}
+				q[2] = min(q[2], b.W-q[0])
+				if q[2] > 20 {
+					pics = append(pics, q)
+				}
+			}
+			b.Pics = pics
+			continue
+		}
+		dy := sportMastBottom - b.Y
+		b.Y, b.H = sportMastBottom, b.H-dy
+		var pics [][4]int
+		for _, q := range b.Pics {
+			q[1] -= dy
+			if q[1] < 0 {
+				q[3], q[1] = q[3]+q[1], 0
+			}
+			if q[3] > 20 {
+				pics = append(pics, q)
+			}
+		}
+		b.Pics = pics
+		if b.H < 60 && b.Has {
+			b.Has = false
+			if b.Kind == "brief" {
+				d.Spares = append(d.Spares, b.Briefs...)
+			} else {
+				d.Spares = append(d.Spares, b.Story)
+			}
+		}
+	}
+}
+
+// besideSportMast: a box right of the SPORT page's nameplate with nothing
+// over it starts at the page's top, as the plans set one there (no blank
+// band beside the nameplate).
+func (d *DrawnPage) besideSportMast() {
+	for i := range d.Boxes {
+		b := &d.Boxes[i]
+		if !b.Has || b.X < sportMastRight-14 || b.Y <= sportPageTop || b.Y > sportMastBottom+60 {
+			continue
+		}
+		free := true
+		for j := range d.Boxes {
+			o := &d.Boxes[j]
+			if j != i && o.Has && o.X < b.X+b.W-6 && b.X < o.X+o.W-6 && o.Y < b.Y {
+				free = false
+			}
+		}
+		if !free {
+			continue
+		}
+		dy := b.Y - sportPageTop
+		b.Y, b.H = sportPageTop, b.H+dy
+		for k := range b.Pics {
+			b.Pics[k][1] += dy
+		}
+	}
+	// Still blank there (a box under it runs on left, under the nameplate):
+	// a story of the page's spares takes it, the day's first (its rest goes
+	// on, as any box's).
+	x0, x1 := sportMastRight, d.W-36
+	bottom := d.H
+	for _, o := range d.Boxes {
+		if !o.Has || o.X >= x1 || o.X+o.W <= x0 {
+			continue
+		}
+		if o.Y < sportMastBottom {
+			return
+		}
+		bottom = min(bottom, o.Y)
+	}
+	h := min(bottom, sportMastBottom) - 22 - sportPageTop
+	if h < 80 || len(d.Spares) == 0 {
+		return
+	}
+	k := 0
+	for i, a := range d.Spares {
+		if a.Dated == "" {
+			k = i
+			break
+		}
+	}
+	d.Boxes = append(d.Boxes, drawnBox{Idx: len(d.Boxes), Kind: "story", X: x0, Y: sportPageTop, W: x1 - x0, H: h,
+		Cols: pageCols(x1 - x0), Heads: 1, Story: d.Spares[k], Has: true})
+	d.Spares = append(d.Spares[:k:k], d.Spares[k+1:]...)
+}
+
 // dsContinue ties every story box of a group's pages (and its IN BRIEF
 // column) to the group's continuation pages: what the box cannot hold goes
 // on there, after "SEE PAGE"; each continuation page's box lists the boxes
@@ -255,11 +426,27 @@ func dsContinue(drawn []DrawnPage) {
 			contsOf[d.Group] = append(contsOf[d.Group], i)
 		}
 	}
+	// The main run: the Dhaka Edition's own (as editions were laid out before
+	// DSEditionLayout 31), else More News'. A group with no continuation
+	// pages of its own goes on in it; Business, in More Business' when that
+	// has any.
+	mainRun := ""
+	if len(contsOf[""]) == 0 && len(contsOf[dsMoreNews]) > 0 {
+		mainRun = dsMoreNews
+	}
 	items := map[string][]flowItem{}
 	for _, g := range order {
-		into, from := g, ""
-		if len(contsOf[g]) == 0 {
-			into, from = "", g // (the Dhaka Edition's; with none, its boxes hold all, type set smaller)
+		into := g
+		switch {
+		case len(contsOf[g]) > 0:
+		case g == "Business" && len(contsOf[dsMoreBusiness]) > 0:
+			into = dsMoreBusiness
+		default:
+			into = mainRun // (with none, its boxes hold all, type set smaller)
+		}
+		from := "" // "FROM RISING STAR PAGE 1"; a page the run's own numbers count, "FROM PAGE 3"
+		if DSNumbering(g) != DSNumbering(into) {
+			from = g
 		}
 		conts := contsOf[into]
 		if len(conts) == 0 {

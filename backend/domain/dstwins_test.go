@@ -118,3 +118,28 @@ func TestDSTwins(t *testing.T) {
 		t.Errorf("picks through the twins: %+v", p)
 	}
 }
+
+// A story put up again later in the day under a new headline, with much of
+// its text and new paragraphs (12 December 2026: "Hundreds injured, many
+// feared dead after blasts at Serbian factory", then "Massive blasts from
+// Serbia factory kill 11, injure 1,600", 0.47 of the text shared), is
+// printed once: the later.
+func TestDSTwinsUpdatedStory(t *testing.T) {
+	day := time.Date(2026, 12, 13, 0, 0, 0, 0, Dhaka)
+	site := "https://www.thedailystar.net/news/world/news/"
+	blasts := twinBody("the blasts at the factory", 9)
+	first := twinStory(site+"hundreds-injured-many-feared-dead-after-blasts-serbian-factory-4358981", "news/world/news", DeskWorld,
+		"Hundreds injured, many feared dead after blasts at Serbian factory", blasts+" "+twinBody("the first reports from the town", 11), day.Add(-13*time.Hour))
+	later := twinStory(site+"massive-blasts-serbia-factory-kill-11-injure-1600-4359406", "news/world/news", DeskWorld,
+		"Massive blasts from Serbia factory kill 11, injure 1,600", blasts+" "+twinBody("the toll the ministry gave", 12), day.Add(-4*time.Hour))
+	other := twinStory(site+"serbias-president-visits-hospital-4359500", "news/world/news", DeskWorld,
+		"Serbia's president visits the injured", twinBody("the president at the hospital", 8)+" "+twinBody("the blasts at the factory", 3), day.Add(-3*time.Hour))
+	kept, twins, _ := DSTwins([]DSStory{first, later, other}, nil, map[string]DSRank{})
+	if len(kept) != 2 || kept[0].ID != later.ID || kept[1].ID != other.ID || twins[first.ID.String()] != later.ID.String() {
+		var titles []string
+		for _, s := range kept {
+			titles = append(titles, s.Title)
+		}
+		t.Errorf("kept %q", titles)
+	}
+}

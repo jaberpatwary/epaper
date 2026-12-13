@@ -118,9 +118,11 @@ func headShare(a, b twinText) float64 {
 	return 0
 }
 
-// sameStory tells two stories of a day are one: half the shorter one's runs
-// of four words in the other, or three tenths of them under much the same
-// headline; a story of a few lines needs a like headline too. (An editorial
+// sameStory tells two stories of a day are one: four tenths of the shorter
+// one's runs of four words in the other (a story put up again later in the
+// day, under a new headline: 12 December 2026's Serbian blasts, 0.47), or
+// three tenths of them under much the same headline; a story of a few lines
+// needs half and a like headline. (An editorial
 // or op-ed is one with another only under the same number.)
 func sameStory(a, b twinText, shared float64) bool {
 	if a.views || b.views {
@@ -129,7 +131,7 @@ func sameStory(a, b twinText, shared float64) bool {
 	if min(len(a.runs), len(b.runs)) < 12 {
 		return shared >= 0.5 && headShare(a, b) >= 0.5
 	}
-	return shared >= 0.5 || (shared >= 0.3 && headShare(a, b) >= 0.3)
+	return shared >= 0.4 || (shared >= 0.3 && headShare(a, b) >= 0.3)
 }
 
 // printedBefore tells a story repeats one the edition before printed: six
