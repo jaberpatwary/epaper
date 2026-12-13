@@ -7,7 +7,7 @@
   <title>Daily Star ePaper, English News Paper, Today Newspaper, Online News Epaper</title>
   <meta name="description" content="Daily Star ePaper: English Newspaper provide all latest news from Bangladesh. Current headlines, breaking news on business, sports, world and entertainment with exclusive Opinions and Editorials.">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&family=Fira+Sans+Extra+Condensed:wght@600;700&family=Tinos:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Roboto+Serif:opsz,wdth,wght@8..144,75..100,400..700&display=swap">
-  <link rel="stylesheet" href="/epaper/static/epaper.css?v=62">
+  <link rel="stylesheet" href="/epaper/static/epaper.css?v=63">
 </head>
 <body class="ep{{ if eq .View 2 }} ep-clipview{{ end }}">
 
@@ -210,7 +210,7 @@
        laidKey), and the server as set at night (handler jsLayout): raised
        only when the way the pages are set changes. */}}
   {{ if .DS }}<script src="/epaper/static/hyphen.js?v=1"></script>{{ end }}
-  <script src="/epaper/static/epaper.js?v=79" data-layout="{{ or .JSLayout "69" }}"></script>
+  <script src="/epaper/static/epaper.js?v=79" data-layout="{{ or .JSLayout "70" }}"></script>
   {{ end }}
   {{ template "ep_cookies" }}
 </body>

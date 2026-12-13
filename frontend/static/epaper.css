@@ -577,8 +577,12 @@ body:not(.ep-set) .np-box .np-head { visibility: hidden; }
   .ep-mast, .ep-toolbar, .ep-ticker, .ep-side, .ep-clip, .ep-arrow, .ep-share-dot, .ep-pop, .ep-sharebox, .ep-toast, .ep-foot, .ep-nav, .ep-nav-shade, .ep-cookies, .ep-acc, .ep-acc-shade, .ep-zoom, .ep-totop, .ep-notice { display: none !important; }
   .ep-stage { display: block; padding: 0; overflow: visible; border: 0; }
   .ep-pages { display: block; }
-  .ep-scale { display: block !important; width: auto !important; height: auto !important; }
-  .np-page { transform: none !important; zoom: 1.02; box-shadow: none; }
+  /* Each page in the middle of its sheet, as much room on the left as on
+     the right (a tabloid page larger, to fill its A3 sheet as the
+     broadsheet does). */
+  .ep-scale { display: flex !important; align-items: center; justify-content: center; width: 100vw !important; height: calc(100vh - 1px) !important; overflow: hidden; }
+  .np-page { transform: none !important; zoom: 1.02; box-shadow: none; flex: none; }
+  .np-page.np-tabloid { zoom: 1.4; }
   .ep-scale { page-break-after: always; }
   body.print-one .ep-scale:not(.print-me) { display: none !important; }
 }
